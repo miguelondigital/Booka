@@ -10,10 +10,17 @@ const props = defineProps<{
   feed: VisibleThread[]
   reader: Member
   readerCheckpointLabel: string
+  lastSeenAt: string | null
   memberById: (memberId: string) => Member | undefined
   checkpointLabel: (index: number) => string
   createThread: (input: NewThreadInput) => Promise<unknown>
   reply: (threadId: string, body: string) => Promise<unknown>
+  react: (
+    target: 'thread' | 'reply',
+    id: string,
+    emoji: string,
+    active: boolean,
+  ) => Promise<unknown>
 }>()
 
 const composing = ref(false)
@@ -68,11 +75,14 @@ watch(
         v-for="thread in feed"
         :key="thread.id"
         :thread="thread"
+        :reader-id="reader.id"
         :reader-name="reader.name"
         :reader-checkpoint-label="readerCheckpointLabel"
+        :last-seen-at="lastSeenAt"
         :member-by-id="memberById"
         :checkpoint-label="checkpointLabel"
         :reply="reply"
+        :react="react"
       />
     </div>
 

@@ -2,10 +2,13 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
-import type { NewThreadInput } from '@shared/types'
+import type { NewMeetingInput, NewThreadInput, ReviewInput } from '@shared/types'
+import { api } from '@/data/api'
 import { useClubStore } from '@/stores/club'
 import BookProgress from '@/components/BookProgress.vue'
 import DiscussionFeed from '@/components/DiscussionFeed.vue'
+import MeetingsCard from '@/components/MeetingsCard.vue'
+import ReviewsCard from '@/components/ReviewsCard.vue'
 
 /** A club's book page. Without bookId it shows the club's current book. */
 const props = defineProps<{ clubId: string; bookId?: string }>()
@@ -25,6 +28,10 @@ const {
   myCheckpoint,
   feed,
   updatingProgress,
+  lastSeenAt,
+  reviews,
+  meetings,
+  isOwner,
 } = storeToRefs(store)
 
 const progressError = ref<string | null>(null)
@@ -65,6 +72,14 @@ async function changeCheckpoint(index: number) {
 
 const createThread = (input: NewThreadInput) => store.createThread(input)
 const reply = (threadId: string, body: string) => store.reply(threadId, { body })
+const react = (target: 'thread' | 'reply', id: string, emoji: string, active: boolean) =>
+  store.react(target, id, emoji, active)
+const saveReview = (input: ReviewInput) => store.saveReview(input)
+const deleteReview = () => store.deleteReview()
+const scheduleMeeting = (input: NewMeetingInput) => store.scheduleMeeting(input)
+const cancelMeeting = (meetingId: string) => store.cancelMeeting(meetingId)
+const calendarUrl = (meetingId: string) =>
+  book.value ? api.meetingCalendarUrl(props.clubId, book.value.id, meetingId) : ''
 </script>
 
 <template>
@@ -99,6 +114,9 @@ const reply = (threadId: string, body: string) => store.reply(threadId, { body }
             </option>
           </select>
         </label>
+        <RouterLink :to="{ name: 'club-next', params: { clubId } }" class="btn btn-ghost">
+          Up next
+        </RouterLink>
         <RouterLink :to="{ name: 'club-settings', params: { clubId } }" class="btn btn-ghost">
           <svg
             viewBox="0 0 24 24"
@@ -143,6 +161,21 @@ const reply = (threadId: string, body: string) => store.reply(threadId, { body }
           :error="progressError"
           @change="changeCheckpoint"
         />
+        <ReviewsCard
+          v-if="reviews"
+          :reviews="reviews"
+          :member-by-id="store.memberById"
+          :save="saveReview"
+          :remove="deleteReview"
+        />
+        <MeetingsCard
+          :meetings="meetings"
+          :checkpoints="checkpoints"
+          :is-owner="isOwner"
+          :calendar-url="calendarUrl"
+          :schedule="scheduleMeeting"
+          :cancel="cancelMeeting"
+        />
       </aside>
 
       <DiscussionFeed
@@ -151,10 +184,12 @@ const reply = (threadId: string, body: string) => store.reply(threadId, { body }
         :feed="feed"
         :reader="me"
         :reader-checkpoint-label="myCheckpoint?.label ?? ''"
+        :last-seen-at="lastSeenAt"
         :member-by-id="store.memberById"
         :checkpoint-label="store.checkpointLabel"
         :create-thread="createThread"
         :reply="reply"
+        :react="react"
       />
     </div>
   </div>
@@ -218,6 +253,13 @@ const reply = (threadId: string, body: string) => store.reply(threadId, { body }
   gap: 1rem;
   position: sticky;
   top: 4.5rem;
+  /* Taller than the screen with reviews and meetings: scroll on its own. */
+  max-height: calc(100dvh - 5.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for card shadows and focus rings inside the scroll area. */
+  padding: 2px;
+  margin: -2px;
 }
 
 .layout > .feed {
@@ -239,6 +281,8 @@ const reply = (threadId: string, body: string) => store.reply(threadId, { body }
 
   .sidebar {
     position: static;
+    max-height: none;
+    overflow: visible;
   }
 }
 </style>

@@ -11,7 +11,11 @@ import { TEST_PASSWORD } from './support.js'
  */
 export default async function setup() {
   const url = process.env.TEST_DATABASE_URL
-  if (!url) return
+  if (!url) {
+    // In CI a missing database must fail the build, not quietly skip the API tests.
+    if (process.env.CI) throw new Error('TEST_DATABASE_URL must be set in CI.')
+    return
+  }
   if (url === process.env.DATABASE_URL) {
     throw new Error('TEST_DATABASE_URL must not equal DATABASE_URL: the tests wipe that database.')
   }

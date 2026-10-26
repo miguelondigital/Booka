@@ -3,23 +3,39 @@ import type { Member } from '@shared/types'
 import { HIDDEN_REPLIES_MESSAGE, type VisibleThread } from '@shared/visibility'
 import { formatDay, formatFull, plural } from '@/format'
 import MemberAvatar from './MemberAvatar.vue'
+import ReactionBar from './ReactionBar.vue'
 import ReplyForm from './ReplyForm.vue'
 
 /** Renders an already-filtered thread. It never decides visibility itself. */
-defineProps<{
+const props = defineProps<{
   thread: VisibleThread
+  readerId: string
   readerName: string
   readerCheckpointLabel: string
+  /** Posts by others after this time are highlighted as new. */
+  lastSeenAt: string | null
   memberById: (memberId: string) => Member | undefined
   checkpointLabel: (index: number) => string
   reply: (threadId: string, body: string) => Promise<unknown>
+  react: (
+    target: 'thread' | 'reply',
+    id: string,
+    emoji: string,
+    active: boolean,
+  ) => Promise<unknown>
 }>()
+
+const isNew = (item: { authorId: string; createdAt: string }) =>
+  props.lastSeenAt !== null && item.authorId !== props.readerId && item.createdAt > props.lastSeenAt
 </script>
 
 <template>
   <article class="thread card" :aria-labelledby="`thread-title-${thread.id}`">
     <header class="thread__header">
-      <span class="chip">{{ checkpointLabel(thread.checkpointIndex) }}</span>
+      <span class="thread__chips">
+        <span class="chip">{{ checkpointLabel(thread.checkpointIndex) }}</span>
+        <span v-if="isNew(thread)" class="badge badge--accent">New</span>
+      </span>
       <time class="thread__date" :datetime="thread.createdAt" :title="formatFull(thread.createdAt)">
         {{ formatDay(thread.createdAt) }}
       </time>
@@ -37,6 +53,11 @@ defineProps<{
     </div>
 
     <p class="thread__body">{{ thread.body }}</p>
+    <ReactionBar
+      :reactions="thread.reactions"
+      :label="thread.title"
+      :react="(emoji: string, active: boolean) => react('thread', thread.id, emoji, active)"
+    />
 
     <section class="replies" :aria-label="`Replies to ${thread.title}`">
       <p v-if="thread.replies.length || thread.hiddenReplyCount" class="replies__count">
@@ -50,7 +71,7 @@ defineProps<{
             :name="memberById(reply.authorId)?.name ?? '?'"
             size="sm"
           />
-          <div class="reply__content">
+          <div class="reply__content" :class="{ 'reply__content--new': isNew(reply) }">
             <div class="reply__meta">
               <span class="reply__author">{{
                 memberById(reply.authorId)?.name ?? 'Former member'
@@ -61,6 +82,13 @@ defineProps<{
               }}</time>
             </div>
             <p class="reply__body">{{ reply.body }}</p>
+            <span v-if="isNew(reply)" class="sr-only">New reply.</span>
+            <ReactionBar
+              class="reply__reactions"
+              :reactions="reply.reactions"
+              :label="`reply by ${memberById(reply.authorId)?.name ?? 'Former member'}`"
+              :react="(emoji: string, active: boolean) => react('reply', reply.id, emoji, active)"
+            />
           </div>
         </li>
       </ol>
@@ -111,6 +139,13 @@ defineProps<{
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+}
+
+.thread__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .thread__date {
@@ -173,6 +208,14 @@ defineProps<{
   padding: 0.55rem 0.75rem;
   border-radius: 4px var(--radius-sm) var(--radius-sm) var(--radius-sm);
   background: var(--surface-2);
+}
+
+.reply__content--new {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.reply__reactions {
+  margin-top: 0.4rem;
 }
 
 .reply__meta {

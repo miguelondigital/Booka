@@ -13,9 +13,11 @@
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
     "format": "prettier --write --experimental-cli src/",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint:check": "oxlint . && eslint ."
   },
   "dependencies": {
+    "@sentry/vue": "^11.8.0",
     "pinia": "^4.0.3",
     "vue": "^3.5.42",
     "vue-router": "^5.3.1"

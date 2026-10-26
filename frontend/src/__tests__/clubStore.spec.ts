@@ -14,6 +14,9 @@ vi.mock('@/data/api', () => ({
     updateProgress: vi.fn(),
     createThread: vi.fn(),
     createReply: vi.fn(),
+    react: vi.fn(),
+    saveReview: vi.fn(),
+    createMeeting: vi.fn(),
   },
 }))
 
@@ -23,10 +26,19 @@ const bookId = saltOrchard.book.id
 const club = { id: clubId, name: 'Thursday Night Readers' }
 
 /** What the server would send Maya (checkpoint 1). */
-const discussionAt = (index: number): Discussion => ({
+const discussionAt = (index: number, lastSeenAt = '2026-10-10T00:00:00.000Z'): Discussion => ({
   readerCheckpointIndex: index,
   threads: buildVisibleFeed(saltOrchard.threads, index),
+  lastSeenAt,
 })
+
+const noReviews = {
+  average: null,
+  count: 0,
+  mine: null,
+  others: [],
+  canReview: false,
+}
 
 const summary = (id: string, isCurrent: boolean) => ({
   ...saltOrchard.book,
@@ -58,6 +70,9 @@ const overview = (): BookOverview => {
     checkpoints: structuredClone(saltOrchard.checkpoints),
     members,
     me: members[0]!,
+    isOwner: false,
+    reviews: noReviews,
+    meetings: [],
   }
 }
 
@@ -113,6 +128,7 @@ describe('club store', () => {
     mocked.updateProgress.mockResolvedValue({
       me: { id: 'member-maya', name: 'Maya', checkpointIndex: 3 },
       discussion: discussionAt(3),
+      reviews: noReviews,
     })
     const pending = store.setCheckpoint(3)
     expect(store.updatingProgress).toBe(true)
@@ -132,12 +148,14 @@ describe('club store', () => {
       .mockResolvedValueOnce({
         me: { id: 'member-maya', name: 'Maya', checkpointIndex: 0 },
         discussion: discussionAt(0),
+        reviews: noReviews,
       })
     const slow = store.setCheckpoint(5)
     await store.setCheckpoint(0)
     resolveSlow({
       me: { id: 'member-maya', name: 'Maya', checkpointIndex: 5 },
       discussion: discussionAt(5),
+      reviews: noReviews,
     })
     await slow
     expect(store.me?.checkpointIndex).toBe(0)
@@ -153,6 +171,7 @@ describe('club store', () => {
       body: input.body,
       checkpointIndex: 1,
       createdAt: '2026-10-18T12:00:00.000Z',
+      reactions: [],
       replies: [],
       hiddenReplyCount: 0,
       lastActivityAt: '2026-10-18T12:00:00.000Z',
@@ -174,10 +193,71 @@ describe('club store', () => {
       body: 'Me too',
       checkpointIndex: 1,
       createdAt: '2026-10-18T12:00:00.000Z',
+      reactions: [],
     })
     await store.reply('thread-cedar-chest', { body: 'Me too' })
     const thread = store.feed.find((candidate) => candidate.id === 'thread-cedar-chest')!
     expect(thread.replies.at(-1)?.id).toBe('reply-new')
     expect(thread.lastActivityAt).toBe('2026-10-18T12:00:00.000Z')
+  })
+
+  it('keeps the first "last seen" time while the page is open', async () => {
+    const store = await readyStore()
+    expect(store.lastSeenAt).toBe('2026-10-10T00:00:00.000Z')
+    mocked.updateProgress.mockResolvedValue({
+      me: { id: 'member-maya', name: 'Maya', checkpointIndex: 3 },
+      discussion: discussionAt(3, '2026-10-20T00:00:00.000Z'),
+      reviews: { ...noReviews, canReview: true },
+    })
+    await store.setCheckpoint(3)
+    expect(store.lastSeenAt).toBe('2026-10-10T00:00:00.000Z')
+    expect(store.reviews?.canReview).toBe(true)
+  })
+
+  it("replaces a reply's reactions with the server totals", async () => {
+    const store = await readyStore()
+    const reactions = [{ emoji: '👍', count: 2, mine: true }]
+    mocked.react.mockResolvedValue(reactions)
+    await store.react('reply', 'reply-cedar-chest-1', '👍', true)
+    expect(mocked.react).toHaveBeenCalledWith(
+      clubId,
+      bookId,
+      { target: 'reply', id: 'reply-cedar-chest-1' },
+      '👍',
+      true,
+    )
+    const thread = store.feed.find((candidate) => candidate.id === 'thread-cedar-chest')!
+    expect(thread.replies.find((reply) => reply.id === 'reply-cedar-chest-1')?.reactions).toEqual(
+      reactions,
+    )
+    expect(thread.reactions).toEqual([])
+  })
+
+  it('updates reviews and keeps meetings in time order', async () => {
+    const store = await readyStore()
+    const saved = {
+      ...noReviews,
+      average: 4,
+      count: 1,
+      canReview: true,
+      mine: { memberId: 'member-maya', rating: 4, body: '', updatedAt: '2026-10-20T00:00:00.000Z' },
+    }
+    mocked.saveReview.mockResolvedValue(saved)
+    await store.saveReview({ rating: 4, body: '' })
+    expect(store.reviews).toEqual(saved)
+
+    const meeting = (id: string, startsAt: string) => ({
+      id,
+      startsAt,
+      durationMinutes: 60,
+      location: '',
+      checkpointLabel: null,
+    })
+    mocked.createMeeting.mockResolvedValueOnce(meeting('later', '2026-12-01T18:00:00.000Z'))
+    mocked.createMeeting.mockResolvedValueOnce(meeting('sooner', '2026-11-01T18:00:00.000Z'))
+    const input = { startsAt: '', durationMinutes: 60, location: '', checkpointIndex: null }
+    await store.scheduleMeeting(input)
+    await store.scheduleMeeting(input)
+    expect(store.meetings.map((item) => item.id)).toEqual(['sooner', 'later'])
   })
 })

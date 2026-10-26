@@ -1,5 +1,5 @@
 import { suggestCheckpoints } from './checkpoints.js'
-import type { Book, Checkpoint, Club, Thread } from './types.js'
+import type { Book, Checkpoint, Club, Reply, Thread } from './types.js'
 
 /**
  * Predictable demo data, used by the idempotent seed (backend/src/db/seed.ts)
@@ -23,6 +23,28 @@ export interface DemoBook {
   /** memberId → checkpoint index */
   progress: Record<string, number>
   threads: Thread[]
+  /** Each on a thread or a reply (by id) the reactor can see. */
+  reactions?: { id: string; memberId: string; threadId?: string; postId?: string; emoji: string }[]
+  /** Only by members at the last checkpoint. */
+  reviews?: { memberId: string; rating: number; body: string }[]
+  /** Scheduled relative to when the seed runs, at 18:00 UTC. */
+  meetings?: {
+    id: string
+    inDays: number
+    durationMinutes: number
+    location: string
+    checkpointIndex: number | null
+  }[]
+}
+
+export interface DemoSuggestion {
+  id: string
+  memberId: string
+  title: string
+  author: string
+  pageCount: number | null
+  note: string
+  voterIds: string[]
 }
 
 export interface DemoClub {
@@ -32,6 +54,7 @@ export interface DemoClub {
   memberIds: string[]
   /** Oldest first: the last one is the club's current book. */
   books: DemoBook[]
+  suggestions?: DemoSuggestion[]
 }
 
 /** Demo accounts. They can sign in only when the seed runs with DEMO_PASSWORD. */
@@ -42,11 +65,28 @@ export const demoMembers: DemoMember[] = [
   { id: 'member-sam', name: 'Sam', email: 'sam@example.com' },
 ]
 
+type DemoThread = Omit<Thread, 'reactions' | 'replies'> & { replies: Omit<Reply, 'reactions'>[] }
+
+// Seeded reactions are listed per club (DemoClub.reactions), not inline.
+const withoutReactions = (threads: DemoThread[]): Thread[] =>
+  threads.map((thread) => ({
+    ...thread,
+    reactions: [],
+    replies: thread.replies.map((reply) => ({ ...reply, reactions: [] })),
+  }))
+
 const checkpointsFor = (bookId: string, labels: string[], ids?: string[]): Checkpoint[] =>
   labels.map((label, index) => ({ id: ids?.[index] ?? `${bookId}-cp-${index}`, index, label }))
 
 export const saltOrchard: DemoBook = {
-  book: { id: 'book-salt-orchard', title: 'The Salt Orchard', author: 'Imogen Hale' },
+  book: {
+    id: 'book-salt-orchard',
+    title: 'The Salt Orchard',
+    author: 'Imogen Hale',
+    targetDate: '2026-11-30',
+    coverId: null,
+    pageCount: 320,
+  },
   startedAt: '2026-09-28T18:00:00.000Z',
   checkpoints: checkpointsFor(
     'book-salt-orchard',
@@ -54,7 +94,7 @@ export const saltOrchard: DemoBook = {
     [0, 1, 2, 3, 4, 5].map((index) => `checkpoint-${index}`),
   ),
   progress: { 'member-maya': 1, 'member-jordan': 3, 'member-riley': 5 },
-  threads: [
+  threads: withoutReactions([
     {
       id: 'thread-first-impressions',
       authorId: 'member-jordan',
@@ -193,6 +233,44 @@ export const saltOrchard: DemoBook = {
       createdAt: '2026-10-15T22:10:00.000Z',
       replies: [],
     },
+  ]),
+  reactions: [
+    {
+      id: 'reaction-1',
+      memberId: 'member-maya',
+      threadId: 'thread-first-impressions',
+      emoji: '👍',
+    },
+    {
+      id: 'reaction-2',
+      memberId: 'member-riley',
+      threadId: 'thread-first-impressions',
+      emoji: '👍',
+    },
+    {
+      id: 'reaction-3',
+      memberId: 'member-riley',
+      threadId: 'thread-first-impressions',
+      emoji: '❤️',
+    },
+    {
+      id: 'reaction-4',
+      memberId: 'member-jordan',
+      postId: 'reply-first-impressions-1',
+      emoji: '😂',
+    },
+    { id: 'reaction-5', memberId: 'member-jordan', threadId: 'thread-cedar-chest', emoji: '😮' },
+    // On a checkpoint-5 reply: only Riley can see it (or this reaction).
+    { id: 'reaction-6', memberId: 'member-riley', postId: 'reply-marian-3', emoji: '😢' },
+  ],
+  meetings: [
+    {
+      id: 'meeting-salt-orchard-1',
+      inDays: 4,
+      durationMinutes: 90,
+      location: "Riley's place, 14 Elm Street",
+      checkpointIndex: 3,
+    },
   ],
 }
 
@@ -201,6 +279,9 @@ const glassCartographer: DemoBook = {
     id: 'book-glass-cartographer',
     title: 'The Glass Cartographer',
     author: 'Tomas Wrenfield',
+    targetDate: null,
+    coverId: null,
+    pageCount: 280,
   },
   startedAt: '2026-08-01T18:00:00.000Z',
   checkpoints: checkpointsFor('book-glass-cartographer', [
@@ -211,7 +292,7 @@ const glassCartographer: DemoBook = {
   ]),
   // Riley stopped partway through; the past book still filters for them.
   progress: { 'member-maya': 3, 'member-sam': 3, 'member-riley': 1 },
-  threads: [
+  threads: withoutReactions([
     {
       id: 'thread-ilse-map',
       authorId: 'member-sam',
@@ -265,15 +346,26 @@ const glassCartographer: DemoBook = {
       createdAt: '2026-08-25T10:00:00.000Z',
       replies: [],
     },
+  ]),
+  reviews: [
+    { memberId: 'member-maya', rating: 5, body: 'That epilogue reframed the whole book for me.' },
+    { memberId: 'member-sam', rating: 4, body: 'Part Two dragged, but the ending was worth it.' },
   ],
 }
 
 const harrowFen: DemoBook = {
-  book: { id: 'book-harrow-fen', title: 'Winter at Harrow Fen', author: 'Odile Marsh' },
+  book: {
+    id: 'book-harrow-fen',
+    title: 'Winter at Harrow Fen',
+    author: 'Odile Marsh',
+    targetDate: '2026-11-15',
+    coverId: null,
+    pageCount: 240,
+  },
   startedAt: '2026-10-05T18:00:00.000Z',
   checkpoints: checkpointsFor('book-harrow-fen', suggestCheckpoints(8, 2)),
   progress: { 'member-maya': 2, 'member-riley': 0, 'member-sam': 4 },
-  threads: [
+  threads: withoutReactions([
     {
       id: 'thread-fen-lamps',
       authorId: 'member-maya',
@@ -335,6 +427,15 @@ const harrowFen: DemoBook = {
       createdAt: '2026-10-16T09:00:00.000Z',
       replies: [],
     },
+  ]),
+  meetings: [
+    {
+      id: 'meeting-harrow-fen-1',
+      inDays: 10,
+      durationMinutes: 60,
+      location: 'Video call',
+      checkpointIndex: 4,
+    },
   ],
 }
 
@@ -345,6 +446,26 @@ export const demoClubs: DemoClub[] = [
     inviteCode: 'SALTORCH01',
     memberIds: ['member-maya', 'member-jordan', 'member-riley'],
     books: [saltOrchard],
+    suggestions: [
+      {
+        id: 'suggestion-lantern-archive',
+        memberId: 'member-jordan',
+        title: 'The Lantern Archive',
+        author: 'Petra Sondheim',
+        pageCount: 410,
+        note: 'Another slow-burn family mystery, if we liked this one.',
+        voterIds: ['member-jordan', 'member-maya'],
+      },
+      {
+        id: 'suggestion-nine-rivers',
+        memberId: 'member-maya',
+        title: 'Nine Rivers North',
+        author: 'Calum Ashby',
+        pageCount: 260,
+        note: '',
+        voterIds: ['member-riley'],
+      },
+    ],
   },
   {
     club: { id: 'club-harbour-lights', name: 'Harbour Lights Book Circle' },

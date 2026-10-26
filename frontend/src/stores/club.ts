@@ -5,8 +5,11 @@ import type {
   ClubDetail,
   Discussion,
   Member,
+  NewMeetingInput,
   NewReplyInput,
   NewThreadInput,
+  ReactionSummary,
+  ReviewInput,
 } from '@shared/types'
 import { api } from '@/data/api'
 
@@ -19,12 +22,20 @@ export const useClubStore = defineStore('club', () => {
   /** Server-filtered for the signed-in member. Never contains hidden content. */
   const discussion = ref<Discussion | null>(null)
   const updatingProgress = ref(false)
+  /**
+   * When the member had last opened this book before this visit. Kept from the
+   * first load so highlights stay put while the page is open (refetching the
+   * discussion moves the server's value on).
+   */
+  const lastSeenAt = ref<string | null>(null)
 
   const club = computed(() => overview.value?.club ?? detail.value?.club ?? null)
   const book = computed(() => overview.value?.book ?? null)
   const books = computed(() => detail.value?.books ?? [])
   const currentBook = computed(() => books.value.find((candidate) => candidate.isCurrent) ?? null)
-  const isOwner = computed(() => detail.value?.isOwner ?? false)
+  const isOwner = computed(() => overview.value?.isOwner ?? detail.value?.isOwner ?? false)
+  const reviews = computed(() => overview.value?.reviews ?? null)
+  const meetings = computed(() => overview.value?.meetings ?? [])
   const checkpoints = computed(() => overview.value?.checkpoints ?? [])
   const members = computed<Member[]>(() => overview.value?.members ?? [])
   const me = computed(() => overview.value?.me ?? null)
@@ -60,6 +71,7 @@ export const useClubStore = defineStore('club', () => {
       detail.value = nextDetail
       overview.value = nextOverview
       discussion.value = nextDiscussion
+      lastSeenAt.value = nextDiscussion.lastSeenAt
       status.value = 'ready'
     } catch (error) {
       if (request !== loadRequest) return
@@ -94,6 +106,7 @@ export const useClubStore = defineStore('club', () => {
       current.me = result.me
       const entry = current.members.find((member) => member.id === result.me.id)
       if (entry) entry.checkpointIndex = result.me.checkpointIndex
+      current.reviews = result.reviews
       discussion.value = result.discussion
     } finally {
       if (request === progressRequest) updatingProgress.value = false
@@ -118,6 +131,47 @@ export const useClubStore = defineStore('club', () => {
     return created
   }
 
+  /** Add or remove one of your reactions; the server answers with the new totals. */
+  async function react(target: 'thread' | 'reply', id: string, emoji: string, active: boolean) {
+    const { clubId, bookId, currentDiscussion } = requireReady()
+    const reactions: ReactionSummary[] = await api.react(
+      clubId,
+      bookId,
+      { target, id },
+      emoji,
+      active,
+    )
+    for (const thread of currentDiscussion.threads) {
+      if (target === 'thread' && thread.id === id) thread.reactions = reactions
+      const reply = target === 'reply' ? thread.replies.find((item) => item.id === id) : undefined
+      if (reply) reply.reactions = reactions
+    }
+  }
+
+  async function saveReview(input: ReviewInput) {
+    const { clubId, bookId, current } = requireReady()
+    current.reviews = await api.saveReview(clubId, bookId, input)
+  }
+
+  async function deleteReview() {
+    const { clubId, bookId, current } = requireReady()
+    current.reviews = await api.deleteReview(clubId, bookId)
+  }
+
+  async function scheduleMeeting(input: NewMeetingInput) {
+    const { clubId, bookId, current } = requireReady()
+    const meeting = await api.createMeeting(clubId, bookId, input)
+    current.meetings = [...current.meetings, meeting].sort((a, b) =>
+      a.startsAt.localeCompare(b.startsAt),
+    )
+  }
+
+  async function cancelMeeting(meetingId: string) {
+    const { clubId, bookId, current } = requireReady()
+    await api.deleteMeeting(clubId, bookId, meetingId)
+    current.meetings = current.meetings.filter((meeting) => meeting.id !== meetingId)
+  }
+
   function $reset() {
     loadRequest++
     status.value = 'idle'
@@ -125,6 +179,7 @@ export const useClubStore = defineStore('club', () => {
     detail.value = null
     overview.value = null
     discussion.value = null
+    lastSeenAt.value = null
   }
 
   return {
@@ -141,12 +196,20 @@ export const useClubStore = defineStore('club', () => {
     myCheckpoint,
     feed,
     updatingProgress,
+    lastSeenAt,
+    reviews,
+    meetings,
     memberById,
     checkpointLabel,
     load,
     setCheckpoint,
     createThread,
     reply,
+    react,
+    saveReview,
+    deleteReview,
+    scheduleMeeting,
+    cancelMeeting,
     $reset,
   }
 })

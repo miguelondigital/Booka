@@ -14,8 +14,9 @@ import type {
   Reply,
   VisibleThread,
 } from '../../../shared/types.js'
-import { disconnectPrisma } from '../../src/db/client.js'
-import { createClient, startTestServer } from '../support.js'
+import { disconnectPrisma, getPrisma } from '../../src/db/client.js'
+import type { MemoryMailer } from '../../src/email/mailer.js'
+import { createClient, startTestServer, tokenFromMail } from '../support.js'
 
 // Opt-in: set TEST_DATABASE_URL to a disposable database (wiped by globalSetup).
 const databaseUrl = process.env.TEST_DATABASE_URL
@@ -36,10 +37,11 @@ type Client = ReturnType<typeof createClient>
 describe.skipIf(!databaseUrl)('API (PostgreSQL)', () => {
   let server: Server
   let baseUrl: string
+  let mailbox: MemoryMailer
   let userCount = 0
 
   beforeAll(async () => {
-    ;({ server, baseUrl } = await startTestServer(databaseUrl!))
+    ;({ server, baseUrl, mailbox } = await startTestServer(databaseUrl!))
   })
   afterAll(async () => {
     server.close()
@@ -130,7 +132,12 @@ describe.skipIf(!databaseUrl)('API (PostgreSQL)', () => {
       expect(setCookie).toMatch(/HttpOnly/i)
       expect(setCookie).toMatch(/SameSite=Lax/i)
       const me = await json<{ account: Account }>(client.request('/api/auth/me'))
-      expect(me.account).toEqual({ id: 'member-maya', name: 'Maya', email: 'maya@example.com' })
+      expect(me.account).toEqual({
+        id: 'member-maya',
+        name: 'Maya',
+        email: 'maya@example.com',
+        emailVerified: true,
+      })
     })
 
     it('never returns password hashes', async () => {
@@ -634,17 +641,40 @@ describe.skipIf(!databaseUrl)('API (PostgreSQL)', () => {
       ).toBe(400)
     })
 
-    it('changes the email only with the current password', async () => {
+    it('changes the email only with the current password and a confirmed new address', async () => {
       const { client, email } = await newUser('Mover')
       const change = (password: string, newEmail: string) =>
         client.request('/api/account/email', { method: 'PUT', body: { email: newEmail, password } })
       expect((await change('wrong-password', 'moved@test.example')).status).toBe(403)
       expect((await change('a-long-password', 'maya@example.com')).status).toBe(409)
-      expect((await change('a-long-password', 'Moved@Test.Example')).status).toBe(200)
+      expect((await change('a-long-password', email)).status).toBe(400)
+      expect(await json(change('a-long-password', 'Moved@Test.Example'))).toEqual({
+        pendingEmail: 'moved@test.example',
+      })
+
+      // Nothing changes until the link sent to the new address is clicked.
+      const before = await json<AccountProfile>(client.request('/api/account'))
+      expect(before.account.email).toBe(email)
+      expect(before.pendingEmail).toBe('moved@test.example')
+      expect((await createClient(baseUrl).login(email, 'a-long-password')).status).toBe(200)
+
+      const token = await tokenFromMail(mailbox, 'moved@test.example', '/verify-email')
+      const verified = await createClient(baseUrl).request('/api/auth/verify-email', {
+        method: 'POST',
+        body: { token },
+      })
+      expect(((await verified.json()) as { account: Account }).account).toMatchObject({
+        email: 'moved@test.example',
+        emailVerified: true,
+      })
       expect(
         (await createClient(baseUrl).login('moved@test.example', 'a-long-password')).status,
       ).toBe(200)
       expect((await createClient(baseUrl).login(email, 'a-long-password')).status).toBe(401)
+      // The old address is told about the change.
+      expect(
+        mailbox.sent.some((mail) => mail.to === email && /email was changed/i.test(mail.subject)),
+      ).toBe(true)
     })
 
     it('deletes the account: owners hand over shared clubs first, posts stay', async () => {
@@ -677,6 +707,178 @@ describe.skipIf(!databaseUrl)('API (PostgreSQL)', () => {
       expect(threads.map((t) => [t.title, t.authorId])).toEqual([['Last words', account.id]])
       const club = await detail(member, shared.id)
       expect(club.members.map((m) => m.id)).toEqual([memberAccount.id])
+    })
+  })
+
+  describe('email verification', () => {
+    it('sends a confirmation link on signup and verifies once', async () => {
+      const { client, email } = await newUser('Verifier')
+      const me = await json<{ account: Account }>(client.request('/api/auth/me'))
+      expect(me.account.emailVerified).toBe(false)
+
+      const token = await tokenFromMail(mailbox, email, '/verify-email')
+      const verify = () =>
+        createClient(baseUrl).request('/api/auth/verify-email', { method: 'POST', body: { token } })
+      expect((await verify()).status).toBe(200)
+      expect(
+        (await json<{ account: Account }>(client.request('/api/auth/me'))).account.emailVerified,
+      ).toBe(true)
+      // Links are single-use.
+      expect((await verify()).status).toBe(400)
+    })
+
+    it('resends a new link and retires the old one', async () => {
+      const { client, email } = await newUser('Resender')
+      const first = await tokenFromMail(mailbox, email, '/verify-email')
+      const resend = await client.request('/api/auth/verify-email/resend', {
+        method: 'POST',
+        body: {},
+      })
+      expect(resend.status).toBe(204)
+      const second = await tokenFromMail(mailbox, email, '/verify-email')
+      expect(second).not.toBe(first)
+      const verify = (token: string) =>
+        createClient(baseUrl).request('/api/auth/verify-email', { method: 'POST', body: { token } })
+      expect((await verify(first)).status).toBe(400)
+      expect((await verify(second)).status).toBe(200)
+    })
+
+    it('rejects made-up and expired links', async () => {
+      const bogus = await createClient(baseUrl).request('/api/auth/verify-email', {
+        method: 'POST',
+        body: { token: 'not-a-real-token' },
+      })
+      expect(bogus.status).toBe(400)
+
+      const { email } = await newUser('Late')
+      const token = await tokenFromMail(mailbox, email, '/verify-email')
+      await getPrisma(databaseUrl!).emailToken.updateMany({
+        where: { email },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      })
+      const expired = await createClient(baseUrl).request('/api/auth/verify-email', {
+        method: 'POST',
+        body: { token },
+      })
+      expect(expired.status).toBe(400)
+    })
+
+    it('never stores the raw token', async () => {
+      const { email } = await newUser('Hashed')
+      const token = await tokenFromMail(mailbox, email, '/verify-email')
+      const rows = await getPrisma(databaseUrl!).emailToken.findMany({ where: { email } })
+      expect(rows.length).toBeGreaterThan(0)
+      expect(rows.every((row) => row.id !== token && row.id.length === 64)).toBe(true)
+    })
+  })
+
+  describe('password reset', () => {
+    it("answers the same for unknown emails and doesn't send anything", async () => {
+      const before = mailbox.sent.length
+      const response = await createClient(baseUrl).request('/api/auth/password/forgot', {
+        method: 'POST',
+        body: { email: 'nobody-here@test.example' },
+      })
+      expect(response.status).toBe(204)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(
+        mailbox.sent.slice(before).some((mail) => mail.to === 'nobody-here@test.example'),
+      ).toBe(false)
+    })
+
+    it('resets the password with the emailed link and ends every old session', async () => {
+      const { client: oldDevice, email } = await newUser('Forgetful')
+      const forgot = await createClient(baseUrl).request('/api/auth/password/forgot', {
+        method: 'POST',
+        body: { email: email.toUpperCase() },
+      })
+      expect(forgot.status).toBe(204)
+      const token = await tokenFromMail(mailbox, email, '/reset-password')
+
+      const weak = await createClient(baseUrl).request('/api/auth/password/reset', {
+        method: 'POST',
+        body: { token, password: 'short' },
+      })
+      expect(weak.status).toBe(400)
+
+      const newDevice = createClient(baseUrl)
+      const reset = await newDevice.request('/api/auth/password/reset', {
+        method: 'POST',
+        body: { token, password: 'a-brand-new-password' },
+      })
+      expect(reset.status).toBe(200)
+      // Signed in on the device that reset; the old device is signed out.
+      expect((await newDevice.request('/api/auth/me')).status).toBe(200)
+      expect((await oldDevice.request('/api/auth/me')).status).toBe(401)
+      // Clicking the emailed link proves the address.
+      expect(((await reset.json()) as { account: Account }).account.emailVerified).toBe(true)
+
+      expect((await createClient(baseUrl).login(email, 'a-long-password')).status).toBe(401)
+      expect((await createClient(baseUrl).login(email, 'a-brand-new-password')).status).toBe(200)
+      const reuse = await createClient(baseUrl).request('/api/auth/password/reset', {
+        method: 'POST',
+        body: { token, password: 'yet-another-password' },
+      })
+      expect(reuse.status).toBe(400)
+    })
+  })
+
+  describe('password change and sessions', () => {
+    it('changes the password with the current one and signs out other devices', async () => {
+      const { client: laptop, email } = await newUser('Changer')
+      const phone = createClient(baseUrl)
+      await phone.login(email, 'a-long-password')
+
+      const change = (currentPassword: string, newPassword: string) =>
+        laptop.request('/api/account/password', {
+          method: 'PUT',
+          body: { currentPassword, newPassword },
+        })
+      expect((await change('wrong-password', 'a-new-password-1')).status).toBe(403)
+      expect((await change('a-long-password', 'short')).status).toBe(400)
+      expect((await change('a-long-password', 'a-new-password-1')).status).toBe(204)
+
+      expect((await laptop.request('/api/auth/me')).status).toBe(200)
+      expect((await phone.request('/api/auth/me')).status).toBe(401)
+      expect((await createClient(baseUrl).login(email, 'a-new-password-1')).status).toBe(200)
+      expect(
+        mailbox.sent.some(
+          (mail) => mail.to === email && /password was changed/i.test(mail.subject),
+        ),
+      ).toBe(true)
+    })
+
+    it('signs out of every device', async () => {
+      const { client: laptop, email } = await newUser('Everywhere')
+      const phone = createClient(baseUrl)
+      await phone.login(email, 'a-long-password')
+      const response = await laptop.request('/api/auth/logout-all', { method: 'POST', body: {} })
+      expect(response.status).toBe(204)
+      expect((await laptop.request('/api/auth/me')).status).toBe(401)
+      expect((await phone.request('/api/auth/me')).status).toBe(401)
+    })
+  })
+
+  describe('security headers and request ids', () => {
+    it('sends security headers and a request id on API responses', async () => {
+      const response = await createClient(baseUrl).request('/api/health')
+      const csp = response.headers.get('content-security-policy') ?? ''
+      expect(csp).toContain("default-src 'self'")
+      expect(csp).toContain("frame-ancestors 'none'")
+      expect(csp).toContain("script-src 'self'")
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+      expect(response.headers.get('x-powered-by')).toBeNull()
+      // HSTS only in production (served over HTTPS).
+      expect(response.headers.get('strict-transport-security')).toBeNull()
+      expect(response.headers.get('x-request-id')).toMatch(/^[\w-]{8,}$/)
+    })
+
+    it('reuses a valid incoming request id', async () => {
+      const response = await createClient(baseUrl).request('/api/health', {
+        headers: { 'x-request-id': 'render-abc-12345' },
+      })
+      expect(response.headers.get('x-request-id')).toBe('render-abc-12345')
     })
   })
 

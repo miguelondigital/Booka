@@ -1,32 +1,69 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import type { NewBookInput } from '@shared/types'
-import { suggestCheckpoints } from '@shared/checkpoints'
+import { computed, ref, watch } from 'vue'
+import type { BookSearchResult, NewBookInput } from '@shared/types'
+import { suggestCheckpoints, suggestCheckpointsByPages } from '@shared/checkpoints'
 import { LIMITS } from '@shared/validation'
+import { localToday } from '@/format'
+import BookCover from './BookCover.vue'
+import BookSearch from './BookSearch.vue'
 
 /**
- * Book title, author and checkpoints. Checkpoints are suggested from the
- * chapter count, then the owner can rename, add or remove them.
+ * Book title, author, optional cover, page count and finish date, and
+ * checkpoints. Checkpoints are suggested from the chapter (or page) count,
+ * then the owner can rename, add or remove them.
  * Fields only: the parent form validates and submits.
  */
 const book = defineModel<NewBookInput>('book', { required: true })
 
 const chapterCount = ref(10)
 const perCheckpoint = ref(2)
+const splitBy = ref<'chapters' | 'pages'>('chapters')
+const pagesPerCheckpoint = ref(50)
 // Once the owner edits the list by hand, stop regenerating it automatically.
 const edited = ref(false)
 
+const today = localToday()
+const canSplitByPages = computed(() => Boolean(book.value.pageCount))
+
 function suggest() {
-  const chapters = Math.min(Math.max(Math.floor(chapterCount.value) || 0, 1), LIMITS.chaptersMax)
-  book.value.checkpoints = suggestCheckpoints(chapters, perCheckpoint.value).slice(
-    -LIMITS.checkpointsMax,
-  )
+  if (splitBy.value === 'pages' && book.value.pageCount) {
+    book.value.checkpoints = suggestCheckpointsByPages(
+      book.value.pageCount,
+      pagesPerCheckpoint.value,
+    )
+  } else {
+    const chapters = Math.min(Math.max(Math.floor(chapterCount.value) || 0, 1), LIMITS.chaptersMax)
+    book.value.checkpoints = suggestCheckpoints(chapters, perCheckpoint.value).slice(
+      -LIMITS.checkpointsMax,
+    )
+  }
   edited.value = false
 }
 
-watch([chapterCount, perCheckpoint], () => {
-  if (!edited.value) suggest()
+watch(
+  [chapterCount, perCheckpoint, splitBy, pagesPerCheckpoint, () => book.value.pageCount],
+  () => {
+    if (!edited.value) suggest()
+  },
+)
+
+watch(canSplitByPages, (can) => {
+  if (!can) splitBy.value = 'chapters'
 })
+
+/** Fill the fields from a search result; they all stay editable. */
+function pick(result: BookSearchResult) {
+  book.value.title = result.title
+  book.value.author = result.author
+  book.value.coverId = result.coverId
+  book.value.pageCount = result.pageCount
+  if (result.pageCount && !edited.value) splitBy.value = 'pages'
+}
+
+function setPageCount(value: string) {
+  const pages = Math.floor(Number(value))
+  book.value.pageCount = pages > 0 ? Math.min(pages, LIMITS.pageCountMax) : null
+}
 
 if (book.value.checkpoints.length === 0) suggest()
 
@@ -53,6 +90,15 @@ function regenerate() {
 
 <template>
   <div class="book-setup">
+    <BookSearch @select="pick" />
+
+    <div v-if="book.coverId" class="chosen-cover">
+      <BookCover :title="book.title" :cover-id="book.coverId" />
+      <button type="button" class="btn btn-quiet btn-sm" @click="book.coverId = null">
+        Remove cover
+      </button>
+    </div>
+
     <div class="form-row">
       <div class="field">
         <label for="book-title">Book title</label>
@@ -76,6 +122,33 @@ function regenerate() {
       </div>
     </div>
 
+    <div class="form-row">
+      <div class="field field--small">
+        <label for="book-pages">Pages (optional)</label>
+        <input
+          id="book-pages"
+          class="input"
+          type="number"
+          min="1"
+          :max="LIMITS.pageCountMax"
+          inputmode="numeric"
+          :value="book.pageCount ?? ''"
+          @change="setPageCount(($event.target as HTMLInputElement).value)"
+        />
+      </div>
+      <div class="field field--small">
+        <label for="book-target">Finish by (optional)</label>
+        <input
+          id="book-target"
+          class="input"
+          type="date"
+          :min="today"
+          :value="book.targetDate ?? ''"
+          @change="book.targetDate = ($event.target as HTMLInputElement).value || null"
+        />
+      </div>
+    </div>
+
     <fieldset class="checkpoints">
       <legend class="checkpoints__legend">Checkpoints</legend>
       <p class="section__hint">
@@ -83,7 +156,29 @@ function regenerate() {
         reached. Checkpoints can't be changed once the book is saved.
       </p>
 
-      <div class="form-row">
+      <div v-if="canSplitByPages" class="split" role="radiogroup" aria-labelledby="split-label">
+        <span id="split-label" class="split__label">Split by</span>
+        <label class="split__option">
+          <input v-model="splitBy" type="radio" name="split-by" value="chapters" />
+          Chapters
+        </label>
+        <label class="split__option">
+          <input v-model="splitBy" type="radio" name="split-by" value="pages" />
+          Pages
+        </label>
+      </div>
+
+      <div v-if="splitBy === 'pages'" class="form-row">
+        <div class="field field--small">
+          <label for="book-pages-per">Pages per checkpoint</label>
+          <select id="book-pages-per" v-model.number="pagesPerCheckpoint" class="input">
+            <option v-for="size in [25, 50, 100]" :key="size" :value="size">{{ size }}</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-ghost" @click="regenerate">Suggest checkpoints</button>
+      </div>
+
+      <div v-else class="form-row">
         <div class="field field--small">
           <label for="book-chapters">Chapters</label>
           <input
@@ -169,6 +264,32 @@ function regenerate() {
 
 .field--small {
   flex: 0 1 180px !important;
+}
+
+.chosen-cover {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  font-size: 0.875rem;
+}
+
+.split__label {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.split__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
 }
 
 .checkpoints__list {

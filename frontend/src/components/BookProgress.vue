@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { BookSummary, Checkpoint, Club, Member } from '@shared/types'
+import { describePace } from '@/format'
+import BookCover from './BookCover.vue'
 import MemberAvatar from './MemberAvatar.vue'
 
 const props = defineProps<{
@@ -17,6 +19,7 @@ const emit = defineEmits<{ change: [checkpointIndex: number] }>()
 
 const current = computed(() => props.me.checkpointIndex)
 const last = computed(() => props.checkpoints.length - 1)
+const pace = computed(() => describePace(props.book, current.value, props.checkpoints.length))
 
 const membersAt = (index: number) =>
   props.members.filter((member) => member.checkpointIndex === index)
@@ -36,9 +39,7 @@ function move(index: number) {
 <template>
   <section class="progress card" aria-labelledby="progress-heading">
     <div class="book">
-      <div class="book__cover" aria-hidden="true">
-        <span>{{ book.title }}</span>
-      </div>
+      <BookCover :title="book.title" :cover-id="book.coverId" size="md" />
       <div class="book__meta">
         <p class="eyebrow">{{ book.isCurrent ? 'Now reading' : 'Past book' }}</p>
         <h2 class="book__title">{{ book.title }}</h2>
@@ -50,6 +51,10 @@ function move(index: number) {
       <div>
         <h3 id="progress-heading" class="controls__heading">Your checkpoint</h3>
         <p class="controls__current">{{ checkpoints[current]?.label }}</p>
+        <p v-if="pace" class="pace">
+          <strong :class="`tone--${pace.tone}`">{{ pace.status }}</strong>
+          <span class="pace__detail">{{ pace.detail }}</span>
+        </p>
       </div>
       <div class="controls__buttons">
         <button
@@ -155,27 +160,19 @@ function move(index: number) {
   align-items: center;
 }
 
-.book__cover {
-  flex: none;
-  display: grid;
-  place-items: end start;
-  width: 3.6rem;
-  height: 5.1rem;
-  padding: 0.4rem;
-  border-radius: 4px 8px 8px 4px;
-  background:
-    linear-gradient(90deg, rgb(0 0 0 / 18%) 0 4px, transparent 4px),
-    linear-gradient(160deg, #3b6f60, #1f3d35);
-  color: #f3ead8;
-  font-family: var(--font-serif);
-  font-size: 0.55rem;
-  font-weight: 700;
-  line-height: 1.15;
-  box-shadow: 0 6px 14px rgb(31 61 53 / 30%);
-}
-
 .book__meta {
   min-width: 0;
+}
+
+.pace {
+  display: grid;
+  margin-top: 0.3rem;
+  font-size: 0.875rem;
+}
+
+.pace__detail {
+  color: var(--ink-3);
+  font-size: 0.8125rem;
 }
 
 .book__title {

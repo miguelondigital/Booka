@@ -2,19 +2,27 @@ import type {
   Account,
   AccountProfile,
   BookOverview,
+  BookReviews,
+  BookSearchResult,
   BookSummary,
   ClubCard,
   ClubDetail,
   Discussion,
   InvitePreview,
   LoginInput,
+  MeetingItem,
   NewBookInput,
   NewClubInput,
+  NewMeetingInput,
   NewReplyInput,
+  NewSuggestionInput,
   NewThreadInput,
   ProgressResult,
+  ReactionSummary,
   Reply,
+  ReviewInput,
   SignupInput,
+  SuggestionItem,
   VisibleThread,
 } from '@shared/types'
 import { ApiError, requestJson } from './http'
@@ -63,6 +71,45 @@ export const api = {
     return requestJson('/api/auth/logout', { method: 'POST', allowUnauthorized: true })
   },
 
+  /** Sign out on every device, this one included. */
+  logoutAll(): Promise<void> {
+    return requestJson('/api/auth/logout-all', { method: 'POST' })
+  },
+
+  async verifyEmail(token: string): Promise<Account> {
+    return (
+      await requestJson<{ account: Account }>('/api/auth/verify-email', {
+        method: 'POST',
+        body: { token },
+        allowUnauthorized: true,
+      })
+    ).account
+  },
+
+  resendVerification(): Promise<void> {
+    return requestJson('/api/auth/verify-email/resend', { method: 'POST' })
+  },
+
+  /** Always succeeds, whether or not the email has an account. */
+  forgotPassword(email: string): Promise<void> {
+    return requestJson('/api/auth/password/forgot', {
+      method: 'POST',
+      body: { email },
+      allowUnauthorized: true,
+    })
+  },
+
+  /** Sets the new password and signs in on this device. */
+  async resetPassword(token: string, password: string): Promise<Account> {
+    return (
+      await requestJson<{ account: Account }>('/api/auth/password/reset', {
+        method: 'POST',
+        body: { token, password },
+        allowUnauthorized: true,
+      })
+    ).account
+  },
+
   // ---- Account ----------------------------------------------------------
   profile(): Promise<AccountProfile> {
     return requestJson('/api/account')
@@ -74,13 +121,17 @@ export const api = {
     ).account
   },
 
-  async changeEmail(email: string, password: string): Promise<Account> {
-    return (
-      await requestJson<{ account: Account }>('/api/account/email', {
-        method: 'PUT',
-        body: { email, password },
-      })
-    ).account
+  /** Sends a confirmation link to the new address; the email switches once it's clicked. */
+  changeEmail(email: string, password: string): Promise<{ pendingEmail: string }> {
+    return requestJson('/api/account/email', { method: 'PUT', body: { email, password } })
+  },
+
+  /** Other devices are signed out. */
+  changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    return requestJson('/api/account/password', {
+      method: 'PUT',
+      body: { currentPassword, newPassword },
+    })
   },
 
   deleteAccount(password: string): Promise<void> {
@@ -184,6 +235,80 @@ export const api = {
     return requestJson(`${book(clubId, bookId)}/threads/${encodeURIComponent(threadId)}/replies`, {
       method: 'POST',
       body: { body },
+    })
+  },
+
+  async react(
+    clubId: string,
+    bookId: string,
+    target: { target: 'thread' | 'reply'; id: string },
+    emoji: string,
+    active: boolean,
+  ): Promise<ReactionSummary[]> {
+    return (
+      await requestJson<{ reactions: ReactionSummary[] }>(`${book(clubId, bookId)}/reactions`, {
+        method: 'PUT',
+        body: { ...target, emoji, active },
+      })
+    ).reactions
+  },
+
+  /** Owner: set (YYYY-MM-DD) or clear (null) the finish-by date. */
+  setTargetDate(clubId: string, bookId: string, targetDate: string | null): Promise<void> {
+    return requestJson(book(clubId, bookId), { method: 'PATCH', body: { targetDate } })
+  },
+
+  saveReview(clubId: string, bookId: string, input: ReviewInput): Promise<BookReviews> {
+    return requestJson(`${book(clubId, bookId)}/review`, { method: 'PUT', body: input })
+  },
+
+  deleteReview(clubId: string, bookId: string): Promise<BookReviews> {
+    return requestJson(`${book(clubId, bookId)}/review`, { method: 'DELETE' })
+  },
+
+  createMeeting(clubId: string, bookId: string, input: NewMeetingInput): Promise<MeetingItem> {
+    return requestJson(`${book(clubId, bookId)}/meetings`, { method: 'POST', body: input })
+  },
+
+  deleteMeeting(clubId: string, bookId: string, meetingId: string): Promise<void> {
+    return requestJson(`${book(clubId, bookId)}/meetings/${encodeURIComponent(meetingId)}`, {
+      method: 'DELETE',
+    })
+  },
+
+  /** A plain link target: the browser downloads it with the session cookie. */
+  meetingCalendarUrl(clubId: string, bookId: string, meetingId: string): string {
+    return `${book(clubId, bookId)}/meetings/${encodeURIComponent(meetingId)}/calendar.ics`
+  },
+
+  // ---- Book search and suggestions -------------------------------------
+  async searchBooks(query: string): Promise<BookSearchResult[]> {
+    return (
+      await requestJson<{ results: BookSearchResult[] }>(
+        `/api/book-search?${new URLSearchParams({ q: query }).toString()}`,
+      )
+    ).results
+  },
+
+  async suggestions(clubId: string): Promise<SuggestionItem[]> {
+    return (await requestJson<{ suggestions: SuggestionItem[] }>(`${club(clubId)}/suggestions`))
+      .suggestions
+  },
+
+  suggest(clubId: string, input: NewSuggestionInput): Promise<SuggestionItem> {
+    return requestJson(`${club(clubId)}/suggestions`, { method: 'POST', body: input })
+  },
+
+  vote(clubId: string, suggestionId: string, voted: boolean): Promise<SuggestionItem> {
+    return requestJson(`${club(clubId)}/suggestions/${encodeURIComponent(suggestionId)}/vote`, {
+      method: 'PUT',
+      body: { voted },
+    })
+  },
+
+  deleteSuggestion(clubId: string, suggestionId: string): Promise<void> {
+    return requestJson(`${club(clubId)}/suggestions/${encodeURIComponent(suggestionId)}`, {
+      method: 'DELETE',
     })
   },
 }

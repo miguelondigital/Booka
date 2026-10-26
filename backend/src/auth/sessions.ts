@@ -48,6 +48,13 @@ export function createSessionStore(prisma: PrismaClient, settings: SessionSettin
       res.clearCookie(SESSION_COOKIE, cookieOptions(settings))
     },
 
+    /** End every session of a member, optionally keeping the current one. */
+    async endAllFor(memberId: string, keepToken?: string) {
+      await prisma.session.deleteMany({
+        where: { memberId, ...(keepToken ? { id: { not: hashToken(keepToken) } } : {}) },
+      })
+    },
+
     /** Attach the signed-in account (if any) to res.locals.account. */
     authenticate(): RequestHandler {
       return async (req, res, next) => {
@@ -55,10 +62,12 @@ export function createSessionStore(prisma: PrismaClient, settings: SessionSettin
         if (!token) return next()
         const session = await prisma.session.findUnique({
           where: { id: hashToken(token) },
-          include: { member: { select: { id: true, name: true, email: true } } },
+          include: {
+            member: { select: { id: true, name: true, email: true, emailVerifiedAt: true } },
+          },
         })
         if (session && session.expiresAt > new Date()) {
-          res.locals.account = session.member satisfies Account
+          res.locals.account = toAccount(session.member)
         }
         next()
       }
@@ -67,6 +76,21 @@ export function createSessionStore(prisma: PrismaClient, settings: SessionSettin
 }
 
 export type SessionStore = ReturnType<typeof createSessionStore>
+
+/** The public account shape. Never includes the password hash. */
+export function toAccount(member: {
+  id: string
+  name: string
+  email: string
+  emailVerifiedAt: Date | null
+}): Account {
+  return {
+    id: member.id,
+    name: member.name,
+    email: member.email,
+    emailVerified: member.emailVerifiedAt !== null,
+  }
+}
 
 /** The signed-in account, or a 401. */
 export function requireAccount(res: Response): Account {

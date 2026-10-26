@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import type { ClubDetail, NewBookInput } from '@shared/types'
 import { validateBookInput } from '@shared/validation'
 import { api } from '@/data/api'
 import BookSetupForm from '@/components/BookSetupForm.vue'
 
 const props = defineProps<{ clubId: string }>()
+const route = useRoute()
 const router = useRouter()
 
 const detail = ref<ClubDetail | null>(null)
@@ -17,7 +18,24 @@ const submitting = ref(false)
 
 onMounted(async () => {
   try {
-    detail.value = await api.clubDetail(props.clubId)
+    // ?suggestion=<id> (from "Up next"): prefill the book and remove the
+    // suggestion once the book starts.
+    const suggestionId = typeof route.query.suggestion === 'string' ? route.query.suggestion : ''
+    const [loaded, suggestions] = await Promise.all([
+      api.clubDetail(props.clubId),
+      suggestionId ? api.suggestions(props.clubId) : Promise.resolve([]),
+    ])
+    const suggestion = suggestions.find((candidate) => candidate.id === suggestionId)
+    if (suggestion) {
+      Object.assign(book, {
+        title: suggestion.title,
+        author: suggestion.author,
+        coverId: suggestion.coverId,
+        pageCount: suggestion.pageCount,
+        suggestionId: suggestion.id,
+      })
+    }
+    detail.value = loaded
   } catch (cause) {
     loadError.value = cause instanceof Error ? cause.message : String(cause)
   }
@@ -68,6 +86,9 @@ async function onSubmit() {
           <p class="page-lede">
             {{ detail.club.name }} will move on to this book. Everyone starts at its first
             checkpoint, and earlier books stay browsable.
+          </p>
+          <p v-if="book.suggestionId" class="page-lede">
+            From the club's "Up next" list. Starting it removes it from the list.
           </p>
         </div>
       </header>

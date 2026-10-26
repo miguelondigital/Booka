@@ -47,6 +47,7 @@ export function buildVisibleFeed(
         body: thread.body,
         checkpointIndex: thread.checkpointIndex,
         createdAt: thread.createdAt,
+        reactions: thread.reactions,
         replies,
         hiddenReplyCount: thread.replies.length - replies.length,
         lastActivityAt: lastReply ? lastReply.createdAt : thread.createdAt,

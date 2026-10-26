@@ -28,12 +28,20 @@ export async function seedDatabase(prisma: PrismaClient, { demoPassword }: SeedO
       for (const member of demoMembers) {
         await tx.member.upsert({
           where: { id: member.id },
-          create: { id: member.id, name: member.name, email: member.email, passwordHash },
+          create: {
+            id: member.id,
+            name: member.name,
+            email: member.email,
+            passwordHash,
+            // Demo addresses are example.com: treat them as verified.
+            emailVerifiedAt: new Date(),
+          },
           // Without DEMO_PASSWORD, existing passwords are left as they are.
           update: {
             name: member.name,
             email: member.email,
             deletedAt: null,
+            emailVerifiedAt: new Date(),
             ...(passwordHash ? { passwordHash } : {}),
           },
         })
@@ -59,12 +67,24 @@ export async function seedDatabase(prisma: PrismaClient, { demoPassword }: SeedO
           await tx.clubBlock.deleteMany({ where: { clubId: demo.club.id, memberId } })
         }
 
-        for (const { book, startedAt, checkpoints, progress, threads } of demo.books) {
+        for (const {
+          book,
+          startedAt,
+          checkpoints,
+          progress,
+          threads,
+          reactions = [],
+          reviews = [],
+          meetings = [],
+        } of demo.books) {
           const bookData = {
             clubId: demo.club.id,
             title: book.title,
             author: book.author,
             startedAt: new Date(startedAt),
+            targetDate: book.targetDate ? new Date(`${book.targetDate}T00:00:00Z`) : null,
+            coverId: book.coverId,
+            pageCount: book.pageCount,
           }
           await tx.book.upsert({
             where: { id: book.id },
@@ -131,6 +151,64 @@ export async function seedDatabase(prisma: PrismaClient, { demoPassword }: SeedO
               })
               replyCount++
             }
+          }
+
+          for (const { id, memberId, threadId, postId, emoji } of reactions) {
+            const reactionData = {
+              memberId,
+              threadId: threadId ?? null,
+              postId: postId ?? null,
+              emoji,
+            }
+            await tx.reaction.upsert({
+              where: { id },
+              create: { id, ...reactionData },
+              update: reactionData,
+            })
+          }
+
+          for (const { memberId, rating, body } of reviews) {
+            await tx.review.upsert({
+              where: { memberId_bookId: { memberId, bookId: book.id } },
+              create: { memberId, bookId: book.id, rating, body },
+              update: { rating, body },
+            })
+          }
+
+          for (const meeting of meetings) {
+            const startsAt = new Date()
+            startsAt.setUTCDate(startsAt.getUTCDate() + meeting.inDays)
+            startsAt.setUTCHours(18, 0, 0, 0)
+            const meetingData = {
+              bookId: book.id,
+              startsAt,
+              durationMinutes: meeting.durationMinutes,
+              location: meeting.location,
+              checkpointId:
+                meeting.checkpointIndex === null ? null : checkpointId(meeting.checkpointIndex),
+            }
+            await tx.meeting.upsert({
+              where: { id: meeting.id },
+              create: { id: meeting.id, ...meetingData },
+              update: meetingData,
+            })
+          }
+        }
+
+        for (const { id, memberId, title, author, pageCount, note, voterIds } of demo.suggestions ??
+          []) {
+          const suggestionData = { clubId: demo.club.id, memberId, title, author, pageCount, note }
+          await tx.suggestion.upsert({
+            where: { id },
+            create: { id, ...suggestionData },
+            update: suggestionData,
+          })
+          for (const voterId of voterIds) {
+            await tx.vote.upsert({
+              where: { suggestionId_memberId: { suggestionId: id, memberId: voterId } },
+              create: { suggestionId: id, memberId: voterId },
+              update: {},
+            })
           }
         }
       }

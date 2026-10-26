@@ -1,23 +1,24 @@
 # Render Blueprint: one Node web service + one managed PostgreSQL database.
-# See README.md → "Hosting on Render". Not yet tested against a live deploy.
+# See README.md → "Hosting on Render".
 databases:
   - name: booka-db
     databaseName: booka
-    plan: free
+    # A paid plan: free databases expire after 30 days and have no backups.
+    # Paid plans include daily backups and point-in-time recovery.
+    plan: basic-256mb
 
 services:
   - type: web
     name: booka
     runtime: node
-    # Pre-deploy commands require a paid instance type. On the free type, remove
-    # preDeployCommand and use this build command instead:
-    #   npm ci --include=dev && npm run build && npx prisma migrate deploy
     plan: starter
     # --include=dev: the build needs Vite/TypeScript/esbuild even though
     # NODE_ENV=production is set for the runtime.
     buildCommand: npm ci --include=dev && npm run build
+    # Runs before each deploy goes live; a failed migration stops the deploy.
     preDeployCommand: npx prisma migrate deploy
     startCommand: npm start
+    # Render restarts the service if this stops answering.
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
@@ -26,3 +27,16 @@ services:
         fromDatabase:
           name: booka-db
           property: connectionString
+      # Set these in the dashboard (sync: false keeps them out of this file).
+      - key: APP_URL # e.g. https://booka.yourdomain.com once a custom domain is added
+        sync: false
+      - key: EMAIL_PROVIDER # resend or postmark
+        sync: false
+      - key: EMAIL_API_KEY
+        sync: false
+      - key: EMAIL_FROM # e.g. Booka <no-reply@yourdomain.com>
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: VITE_SENTRY_DSN
+        sync: false

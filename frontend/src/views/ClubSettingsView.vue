@@ -25,7 +25,12 @@ const leaveError = ref<string | null>(null)
 const deleteConfirm = ref('')
 const deleteError = ref<string | null>(null)
 
+const targetDate = ref('')
+const targetError = ref<string | null>(null)
+const targetSaved = ref(false)
+
 const isOwner = computed(() => detail.value?.isOwner ?? false)
+const currentBook = computed(() => detail.value?.books.find((book) => book.isCurrent) ?? null)
 const otherMembers = computed(
   () => detail.value?.members.filter((member) => member.id !== auth.account?.id) ?? [],
 )
@@ -34,6 +39,7 @@ async function load() {
   try {
     detail.value = await api.clubDetail(props.clubId)
     name.value = detail.value.club.name
+    targetDate.value = currentBook.value?.targetDate ?? ''
   } catch (cause) {
     loadError.value = cause instanceof Error ? cause.message : String(cause)
   }
@@ -111,6 +117,26 @@ async function rename() {
     nameSaved.value = true
   } catch (cause) {
     nameError.value = message(cause, 'Could not rename the club.')
+  } finally {
+    busy.value = null
+  }
+}
+
+/** Save (or, with null, clear) the current book's finish-by date. */
+async function saveTargetDate(value: string | null) {
+  const book = currentBook.value
+  if (!book) return
+  targetSaved.value = false
+  targetError.value = value === '' ? 'Pick a finish date.' : null
+  if (targetError.value) return
+  busy.value = 'target'
+  try {
+    await api.setTargetDate(props.clubId, book.id, value)
+    book.targetDate = value
+    targetDate.value = value ?? ''
+    targetSaved.value = true
+  } catch (cause) {
+    targetError.value = message(cause, 'Could not save the finish date.')
   } finally {
     busy.value = null
   }
@@ -272,6 +298,36 @@ async function deleteClub() {
               </span>
             </li>
           </ul>
+
+          <form
+            v-if="isOwner && currentBook"
+            class="target"
+            novalidate
+            @submit.prevent="saveTargetDate(targetDate)"
+          >
+            <h3 class="subheading">Finish by</h3>
+            <p class="section__hint">
+              Members see whether they're on track to finish {{ currentBook.title }} by then.
+            </p>
+            <div class="form-row">
+              <div class="field">
+                <label for="target-date">Finish date</label>
+                <input id="target-date" v-model="targetDate" class="input" type="date" />
+              </div>
+              <button type="submit" class="btn btn-ghost" :disabled="busy !== null">Save</button>
+              <button
+                v-if="currentBook.targetDate"
+                type="button"
+                class="btn btn-quiet"
+                :disabled="busy !== null"
+                @click="saveTargetDate(null)"
+              >
+                Clear
+              </button>
+            </div>
+            <p v-if="targetError" class="form-error" role="alert">{{ targetError }}</p>
+            <p v-else-if="targetSaved" class="form-success" role="status">Saved.</p>
+          </form>
         </section>
 
         <form v-if="isOwner" class="section card" novalidate @submit.prevent="rename">
@@ -391,6 +447,11 @@ async function deleteClub() {
 }
 
 .books {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.target {
   display: grid;
   gap: 0.5rem;
 }

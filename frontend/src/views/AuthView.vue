@@ -101,6 +101,9 @@ async function onSubmit() {
             required
           />
           <p v-if="isSignup" class="field__hint">At least {{ LIMITS.passwordMin }} characters.</p>
+          <RouterLink v-else :to="{ name: 'forgot-password' }" class="field__hint forgot">
+            Forgot your password?
+          </RouterLink>
         </div>
 
         <p v-if="error" class="form-error" role="alert">{{ error }}</p>
@@ -169,6 +172,11 @@ async function onSubmit() {
 .field__hint {
   font-size: 0.8125rem;
   color: var(--ink-3);
+}
+
+.forgot {
+  justify-self: end;
+  color: var(--accent);
 }
 
 .auth__submit {

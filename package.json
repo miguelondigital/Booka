@@ -20,7 +20,10 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
-    "db:verify": "tsx prisma/verify.ts"
+    "db:verify": "tsx prisma/verify.ts",
+    "lint": "npm run lint:check -w frontend",
+    "typecheck": "npm run type-check -w frontend && npm run typecheck -w backend",
+    "audit:prod": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
     "prisma": "^7.10.1",

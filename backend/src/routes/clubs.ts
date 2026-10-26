@@ -1,10 +1,11 @@
 import { Router } from 'express'
 import { requireAccount } from '../auth/sessions.js'
+import type { RateLimiters } from '../security.js'
 import type { ClubService } from '../services/clubs.js'
 import { bookField, stringField } from './fields.js'
 
 /** Clubs, owner tools and invites. All require a signed-in member. */
-export function clubsRouter(clubs: ClubService): Router {
+export function clubsRouter(clubs: ClubService, limits: RateLimiters): Router {
   const router = Router()
 
   // Homepage cards for every club you belong to.
@@ -73,12 +74,12 @@ export function clubsRouter(clubs: ClubService): Router {
     res.status(204).end()
   })
 
-  router.get('/invites/:code', async (req, res) => {
-    res.json(await clubs.previewInvite(req.params.code, requireAccount(res).id))
+  router.get('/invites/:code', limits.invites, async (req, res) => {
+    res.json(await clubs.previewInvite(String(req.params.code), requireAccount(res).id))
   })
 
-  router.post('/invites/:code/join', async (req, res) => {
-    res.json(await clubs.joinWithInvite(req.params.code, requireAccount(res).id))
+  router.post('/invites/:code/join', limits.invites, async (req, res) => {
+    res.json(await clubs.joinWithInvite(String(req.params.code), requireAccount(res).id))
   })
 
   return router

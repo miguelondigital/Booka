@@ -9,8 +9,10 @@ import type {
 } from '../../../shared/types.js'
 import {
   normalizeInviteCode,
+  utcDay,
   validateBookInput,
   validateClubName,
+  validateTargetDate,
 } from '../../../shared/validation.js'
 import { HttpError, badRequest, conflict, notFound } from '../errors.js'
 import {
@@ -19,11 +21,23 @@ import {
   requireOwner,
   withUniqueInviteCode,
 } from './access.js'
-import type { BookService } from './books.js'
+import { toBook, type BookService } from './books.js'
+import { nextMeeting } from './meetings.js'
+
+/** Validates a new book, including the optional finish-by date (from today). */
+function validateNewBook(input: NewBookInput): string | null {
+  const error = validateBookInput(input)
+  if (error || !input.targetDate) return error
+  // A day of slack for time zones behind UTC.
+  return validateTargetDate(input.targetDate, utcDay(new Date(Date.now() - 24 * 60 * 60 * 1000)))
+}
 
 const bookData = (input: NewBookInput) => ({
   title: input.title.trim(),
   author: input.author.trim(),
+  targetDate: input.targetDate ? new Date(`${input.targetDate}T00:00:00Z`) : null,
+  coverId: input.coverId ?? null,
+  pageCount: input.pageCount ?? null,
   checkpoints: {
     create: input.checkpoints.map((label, index) => ({ index, label: label.trim() })),
   },
@@ -46,7 +60,13 @@ export function createClubService(prisma: PrismaClient, books: BookService) {
       },
     })
     const current = club.books[0]
-    const members = current ? await books.membersIn(club.id, current.id) : []
+    const [members, newPostCount, upcoming] = current
+      ? await Promise.all([
+          books.membersIn(club.id, current.id),
+          books.newCountFor(current.id, memberId),
+          nextMeeting(prisma, current.id),
+        ])
+      : [[], 0, null]
     return {
       id: club.id,
       name: club.name,
@@ -54,15 +74,16 @@ export function createClubService(prisma: PrismaClient, books: BookService) {
       memberCount: club._count.memberships,
       currentBook: current
         ? {
-            id: current.id,
-            title: current.title,
-            author: current.author,
+            ...toBook(current),
+            startedAt: current.startedAt.toISOString(),
             checkpointCount: current.checkpoints.length,
             checkpointLabels: current.checkpoints.map((checkpoint) => checkpoint.label),
           }
         : null,
       myCheckpointIndex: members.find((member) => member.id === memberId)?.checkpointIndex ?? null,
       members,
+      newPostCount,
+      nextMeeting: upcoming,
     }
   }
 
@@ -79,7 +100,7 @@ export function createClubService(prisma: PrismaClient, books: BookService) {
 
     /** Anyone signed in can create a club; they become its owner. */
     async createClub(memberId: string, input: NewClubInput): Promise<ClubCard> {
-      const error = validateClubName(input.name) ?? validateBookInput(input.book)
+      const error = validateClubName(input.name) ?? validateNewBook(input.book)
       if (error) throw badRequest(error)
       const club = await withUniqueInviteCode((inviteCode) =>
         prisma.club.create({
@@ -123,9 +144,7 @@ export function createClubService(prisma: PrismaClient, books: BookService) {
         ownerId: club.ownerId,
         inviteCode: club.inviteCode,
         books: bookRows.map((book, position) => ({
-          id: book.id,
-          title: book.title,
-          author: book.author,
+          ...toBook(book),
           startedAt: book.startedAt.toISOString(),
           isCurrent: position === 0,
           checkpointCount: book._count.checkpoints,
@@ -162,9 +181,12 @@ export function createClubService(prisma: PrismaClient, books: BookService) {
       return club.inviteCode
     },
 
-    /** The owner starts the club's next book; earlier books stay browsable. */
+    /**
+     * The owner starts the club's next book; earlier books stay browsable.
+     * Starting it from a suggestion removes that suggestion (and its votes).
+     */
     async startBook(clubId: string, memberId: string, input: NewBookInput): Promise<BookSummary> {
-      const error = validateBookInput(input)
+      const error = validateNewBook(input)
       if (error) throw badRequest(error)
       await requireOwner(prisma, clubId, memberId)
       const latest = await prisma.book.findFirst({
@@ -174,14 +196,18 @@ export function createClubService(prisma: PrismaClient, books: BookService) {
       })
       // Strictly after the previous book, so "current" is unambiguous.
       const startedAt = new Date(Math.max(Date.now(), (latest?.startedAt.getTime() ?? 0) + 1))
-      const book = await prisma.book.create({
-        data: { clubId, startedAt, ...bookData(input) },
-        include: { _count: { select: { checkpoints: true } } },
+      const book = await prisma.$transaction(async (tx) => {
+        // Scoped to this club: another club's suggestion id is ignored.
+        if (input.suggestionId) {
+          await tx.suggestion.deleteMany({ where: { id: input.suggestionId, clubId } })
+        }
+        return tx.book.create({
+          data: { clubId, startedAt, ...bookData(input) },
+          include: { _count: { select: { checkpoints: true } } },
+        })
       })
       return {
-        id: book.id,
-        title: book.title,
-        author: book.author,
+        ...toBook(book),
         startedAt: book.startedAt.toISOString(),
         isCurrent: true,
         checkpointCount: book._count.checkpoints,
@@ -205,7 +231,11 @@ export function createClubService(prisma: PrismaClient, books: BookService) {
         await prisma.club.delete({ where: { id: clubId } })
         return { clubDeleted: true }
       }
-      await prisma.membership.delete({ where: { memberId_clubId: { memberId, clubId } } })
+      await prisma.$transaction([
+        prisma.membership.delete({ where: { memberId_clubId: { memberId, clubId } } }),
+        // Only current members vote on what the club reads next.
+        prisma.vote.deleteMany({ where: { memberId, suggestion: { clubId } } }),
+      ])
       return { clubDeleted: false }
     },
 
@@ -226,6 +256,7 @@ export function createClubService(prisma: PrismaClient, books: BookService) {
       await prisma.$transaction(async (tx) => {
         const removed = await tx.membership.deleteMany({ where: { clubId, memberId: targetId } })
         if (removed.count === 0) throw notFound('That person is not a member of this club.')
+        await tx.vote.deleteMany({ where: { memberId: targetId, suggestion: { clubId } } })
         await tx.clubBlock.upsert({
           where: { clubId_memberId: { clubId, memberId: targetId } },
           create: { clubId, memberId: targetId },
@@ -254,9 +285,7 @@ export function createClubService(prisma: PrismaClient, books: BookService) {
       const current = club.books[0]
       return {
         club: { id: club.id, name: club.name },
-        currentBook: current
-          ? { id: current.id, title: current.title, author: current.author }
-          : null,
+        currentBook: current ? toBook(current) : null,
         memberCount: club._count.memberships,
         alreadyMember: club.memberships.length > 0,
         blocked: club.blocks.length > 0,

@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import type { PrismaClient } from '../generated/prisma/client.js'
+import { logger } from '../logger.js'
 
 export function healthRouter(prisma: PrismaClient): Router {
   const router = Router()
@@ -13,14 +14,20 @@ export function healthRouter(prisma: PrismaClient): Router {
   router.get('/health/db', async (_req, res) => {
     try {
       const started = performance.now()
-      await prisma.$queryRaw`SELECT 1`
+      // Fail fast so uptime monitors see an outage instead of a hung request.
+      await Promise.race([
+        prisma.$queryRaw`SELECT 1`,
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Database check timed out')), 3000).unref(),
+        ),
+      ])
       res.json({
         status: 'ok',
         database: 'connected',
         latencyMs: Math.round(performance.now() - started),
       })
     } catch (error) {
-      console.error('[health/db] database check failed:', error)
+      logger.error('database health check failed', { error })
       res.status(503).json({
         status: 'error',
         database: 'unreachable',

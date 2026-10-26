@@ -23,4 +23,24 @@ setUnauthorizedHandler(() => {
   }
 })
 
+// Optional error tracking. Loaded only when a DSN was set at build time, so
+// the Sentry SDK isn't downloaded otherwise. Sends no user data or URLs' query strings.
+const sentryDsn = import.meta.env.VITE_SENTRY_DSN
+if (sentryDsn) {
+  void import('@sentry/vue').then((Sentry) =>
+    Sentry.init({
+      app,
+      dsn: sentryDsn,
+      environment: import.meta.env.MODE,
+      dataCollection: {
+        userInfo: false,
+        cookies: false,
+        httpHeaders: false,
+        urlQueryParams: false,
+      },
+      tracesSampleRate: 0,
+    }),
+  )
+}
+
 app.mount('#app')

@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { ClubCard } from '@shared/types'
-import { plural } from '@/format'
+import { describePace, formatMeeting, plural } from '@/format'
+import BookCover from './BookCover.vue'
 import ProgressTrack from './ProgressTrack.vue'
 
 /** A homepage card: one club, its current book, and where everyone is. */
@@ -13,6 +14,11 @@ const myLabel = computed(() =>
   book.value && props.club.myCheckpointIndex !== null
     ? book.value.checkpointLabels[props.club.myCheckpointIndex]
     : undefined,
+)
+const pace = computed(() =>
+  book.value
+    ? describePace(book.value, props.club.myCheckpointIndex ?? 0, book.value.checkpointCount)
+    : null,
 )
 const others = computed(() => props.club.members.filter((member) => member.id !== props.meId))
 const ahead = computed(
@@ -30,14 +36,17 @@ const ahead = computed(
           {{ club.name }}
         </RouterLink>
       </h2>
-      <span v-if="club.isOwner" class="badge badge--accent">Owner</span>
+      <span class="tile__badges">
+        <span v-if="club.newPostCount" class="badge badge--accent">
+          {{ club.newPostCount }} new
+        </span>
+        <span v-if="club.isOwner" class="badge">Owner</span>
+      </span>
     </header>
 
     <template v-if="book">
       <div class="tile__book">
-        <div class="tile__cover" aria-hidden="true">
-          <span>{{ book.title }}</span>
-        </div>
+        <BookCover :title="book.title" :cover-id="book.coverId" />
         <div>
           <p class="tile__title">{{ book.title }}</p>
           <p class="muted">{{ book.author }}</p>
@@ -51,6 +60,17 @@ const ahead = computed(
         </span>
       </p>
       <ProgressTrack :labels="book.checkpointLabels" :members="club.members" :me-id="meId" />
+      <p v-if="pace" class="tile__pace">
+        <strong :class="`tone--${pace.tone}`">{{ pace.status }}</strong>
+        <span class="muted"> · {{ pace.detail }}</span>
+      </p>
+      <p v-if="club.nextMeeting" class="tile__meeting">
+        <span aria-hidden="true">📅</span>
+        Next meeting: <strong>{{ formatMeeting(club.nextMeeting.startsAt) }}</strong>
+        <span v-if="club.nextMeeting.location" class="muted">
+          · {{ club.nextMeeting.location }}</span
+        >
+      </p>
       <p class="muted">
         {{ plural(club.memberCount, 'member') }}
         <template v-if="others.length">
@@ -122,23 +142,17 @@ const ahead = computed(
   gap: 0.75rem;
 }
 
-.tile__cover {
-  flex: none;
-  display: grid;
-  place-items: end start;
-  width: 2.6rem;
-  height: 3.7rem;
-  padding: 0.3rem;
-  border-radius: 3px 6px 6px 3px;
-  background:
-    linear-gradient(90deg, rgb(0 0 0 / 18%) 0 3px, transparent 3px),
-    linear-gradient(160deg, #3b6f60, #1f3d35);
-  color: #f3ead8;
-  font-family: var(--font-serif);
-  font-size: 0.45rem;
-  font-weight: 700;
-  line-height: 1.1;
-  overflow: hidden;
+.tile__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}
+
+.tile__pace,
+.tile__meeting {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 .tile__title {

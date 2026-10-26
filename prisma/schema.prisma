@@ -23,6 +23,7 @@ model Club {
   books       Book[]
   memberships Membership[]
   blocks      ClubBlock[]
+  suggestions Suggestion[]
   createdAt   DateTime     @default(now())
 }
 
@@ -35,9 +36,16 @@ model Book {
   title       String
   author      String
   startedAt   DateTime     @default(now())
+  // Optional finish-by date set by the owner (a calendar day, no time).
+  targetDate  DateTime?    @db.Date
+  // Open Library cover id (image URL is built by the client) and page count.
+  coverId     Int?
+  pageCount   Int?
   checkpoints Checkpoint[]
   progress    Progress[]
   threads     Thread[]
+  reviews     Review[]
+  meetings    Meeting[]
 
   @@index([clubId, startedAt])
 }
@@ -52,6 +60,7 @@ model Checkpoint {
   progress Progress[]
   threads  Thread[]
   posts    Post[]
+  meetings Meeting[]
 
   @@unique([bookId, index])
 }
@@ -59,21 +68,28 @@ model Checkpoint {
 // A member is a user account. Deleted accounts are anonymised rather than
 // removed so their posts keep the conversation intact ("Former member").
 model Member {
-  id           String       @id @default(cuid())
-  name         String
+  id              String       @id @default(cuid())
+  name            String
   // Stored lower-cased.
-  email        String       @unique
+  email           String       @unique
   // scrypt hash; null means the account cannot sign in with a password.
-  passwordHash String?
-  createdAt    DateTime     @default(now())
-  deletedAt    DateTime?
-  sessions     Session[]
-  memberships  Membership[]
-  ownedClubs   Club[]       @relation("OwnedClubs")
-  blocks       ClubBlock[]
-  progress     Progress[]
-  threads      Thread[]
-  posts        Post[]
+  passwordHash    String?
+  // Set once the member proves they control `email` (verification or reset link).
+  emailVerifiedAt DateTime?
+  createdAt       DateTime     @default(now())
+  deletedAt       DateTime?
+  sessions        Session[]
+  emailTokens     EmailToken[]
+  memberships     Membership[]
+  ownedClubs      Club[]       @relation("OwnedClubs")
+  blocks          ClubBlock[]
+  progress        Progress[]
+  threads         Thread[]
+  posts           Post[]
+  reactions       Reaction[]
+  reviews         Review[]
+  suggestions     Suggestion[]
+  votes           Vote[]
 }
 
 // A signed-in browser. The cookie holds a random token; only its SHA-256
@@ -86,6 +102,28 @@ model Session {
   createdAt DateTime @default(now())
 
   @@index([memberId])
+}
+
+enum EmailTokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+// A single-use link sent by email (verify an address, reset a password).
+// Like sessions, only the SHA-256 hash of the token is stored.
+model EmailToken {
+  id        String            @id
+  memberId  String
+  member    Member            @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  purpose   EmailTokenPurpose
+  // The address the link was sent to. For VERIFY_EMAIL this may be a new
+  // address the member is switching to.
+  email     String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime          @default(now())
+
+  @@index([memberId, purpose])
 }
 
 // Member-to-Club through membership.
@@ -122,6 +160,9 @@ model Progress {
   checkpointId String
   checkpoint   Checkpoint @relation(fields: [checkpointId], references: [id], onDelete: Cascade)
   updatedAt    DateTime   @updatedAt
+  // When the member last opened this book's discussion. Posts by others
+  // created after it count as new.
+  seenAt       DateTime   @default(now())
 
   @@id([memberId, bookId])
 }
@@ -139,6 +180,7 @@ model Thread {
   body         String
   createdAt    DateTime   @default(now())
   posts        Post[]
+  reactions    Reaction[]
 
   @@index([bookId])
 }
@@ -154,6 +196,88 @@ model Post {
   author       Member     @relation(fields: [authorId], references: [id])
   body         String
   createdAt    DateTime   @default(now())
+  reactions    Reaction[]
 
   @@index([threadId])
+}
+
+// An emoji reaction (from shared/reactions.ts) on a thread or a reply.
+// Exactly one of threadId / postId is set (CHECK constraint in the migration).
+model Reaction {
+  id        String   @id @default(cuid())
+  memberId  String
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  threadId  String?
+  thread    Thread?  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  postId    String?
+  post      Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  emoji     String
+  createdAt DateTime @default(now())
+
+  @@unique([memberId, threadId, emoji])
+  @@unique([memberId, postId, emoji])
+  @@index([threadId])
+  @@index([postId])
+}
+
+// A member's rating (1-5) and optional review of a book. Written once the
+// member reaches the book's last checkpoint; other members' text is only
+// shown to readers who have finished too.
+model Review {
+  memberId  String
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  bookId    String
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  rating    Int
+  body      String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([memberId, bookId])
+  @@index([bookId])
+}
+
+// A book a member suggests the club reads next. Members vote for as many
+// suggestions as they like; starting a book from one removes it.
+model Suggestion {
+  id        String   @id @default(cuid())
+  clubId    String
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  memberId  String
+  member    Member   @relation(fields: [memberId], references: [id])
+  title     String
+  author    String
+  coverId   Int?
+  pageCount Int?
+  note      String   @default("")
+  createdAt DateTime @default(now())
+  votes     Vote[]
+
+  @@index([clubId])
+}
+
+model Vote {
+  suggestionId String
+  suggestion   Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  memberId     String
+  member       Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([suggestionId, memberId])
+}
+
+// A club meeting about a book, scheduled by the owner. The checkpoint is
+// what the meeting discusses ("up to Chapters 5-6").
+model Meeting {
+  id              String      @id @default(cuid())
+  bookId          String
+  book            Book        @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  checkpointId    String?
+  checkpoint      Checkpoint? @relation(fields: [checkpointId], references: [id], onDelete: SetNull)
+  startsAt        DateTime
+  durationMinutes Int         @default(60)
+  // Free text: an address or a video link.
+  location        String      @default("")
+  createdAt       DateTime    @default(now())
+
+  @@index([bookId, startsAt])
 }

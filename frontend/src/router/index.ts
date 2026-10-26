@@ -8,6 +8,10 @@ import HomeView from '@/views/HomeView.vue'
 import JoinView from '@/views/JoinView.vue'
 import NewBookView from '@/views/NewBookView.vue'
 import NewClubView from '@/views/NewClubView.vue'
+import NextBooksView from '@/views/NextBooksView.vue'
+import ForgotPasswordView from '@/views/ForgotPasswordView.vue'
+import ResetPasswordView from '@/views/ResetPasswordView.vue'
+import VerifyEmailView from '@/views/VerifyEmailView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -55,6 +59,13 @@ const router = createRouter({
       meta: { requiresAuth: true, title: 'Club settings' },
     },
     {
+      path: '/clubs/:clubId/next',
+      name: 'club-next',
+      component: NextBooksView,
+      props: true,
+      meta: { requiresAuth: true, title: 'Up next' },
+    },
+    {
       path: '/clubs/:clubId/books/new',
       name: 'new-book',
       component: NewBookView,
@@ -81,6 +92,25 @@ const router = createRouter({
       component: AuthView,
       props: { mode: 'signup' },
       meta: { guestOnly: true, title: 'Create an account' },
+    },
+    // Reached from emailed links; they work signed in or out.
+    {
+      path: '/forgot-password',
+      name: 'forgot-password',
+      component: ForgotPasswordView,
+      meta: { title: 'Reset your password' },
+    },
+    {
+      path: '/reset-password',
+      name: 'reset-password',
+      component: ResetPasswordView,
+      meta: { title: 'Choose a new password' },
+    },
+    {
+      path: '/verify-email',
+      name: 'verify-email',
+      component: VerifyEmailView,
+      meta: { title: 'Confirm your email' },
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

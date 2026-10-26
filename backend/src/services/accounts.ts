@@ -12,20 +12,44 @@ import {
   validateEmail,
   validateLoginInput,
   validateName,
+  validateNewPassword,
   validateSignupInput,
 } from '../../../shared/validation.js'
 import { hashPassword, rejectWithDummyCheck, verifyPassword } from '../auth/password.js'
+import { toAccount } from '../auth/sessions.js'
+import type { EmailTokens } from '../auth/tokens.js'
+import { sendSafely, type Mailer } from '../email/mailer.js'
+import {
+  emailChangedMail,
+  passwordChangedMail,
+  resetPasswordMail,
+  verifyEmailMail,
+} from '../email/templates.js'
 import { HttpError, badRequest, conflict } from '../errors.js'
+import { logger } from '../logger.js'
 import { currentBookOrder } from './access.js'
 
 const invalidCredentials = () => new HttpError(401, 'Email or password is incorrect.')
 const emailTaken = () => conflict('An account with that email already exists.')
 const isUniqueViolation = (error: unknown) => (error as { code?: string }).code === 'P2002'
 
-const ACCOUNT_FIELDS = { id: true, name: true, email: true } as const
+const ACCOUNT_FIELDS = { id: true, name: true, email: true, emailVerifiedAt: true } as const
 
-export function createAccountService(prisma: PrismaClient) {
-  /** Re-check the password for sensitive changes (email, account deletion). */
+export interface AccountDeps {
+  tokens: EmailTokens
+  mailer: Mailer
+  /** Public site origin for links in emails. */
+  appUrl: string
+}
+
+export function createAccountService(
+  prisma: PrismaClient,
+  { tokens, mailer, appUrl }: AccountDeps,
+) {
+  const link = (path: string, token: string) =>
+    `${appUrl}${path}?token=${encodeURIComponent(token)}`
+
+  /** Re-check the password for sensitive changes (email, password, deletion). */
   async function confirmPassword(memberId: string, password: string) {
     const member = await prisma.member.findUniqueOrThrow({
       where: { id: memberId },
@@ -38,8 +62,13 @@ export function createAccountService(prisma: PrismaClient) {
     if (!ok) throw new HttpError(403, 'That password is not correct.')
   }
 
+  async function sendVerification(memberId: string, name: string, email: string) {
+    const token = await tokens.issue(memberId, 'VERIFY_EMAIL', email)
+    return sendSafely(mailer, verifyEmailMail(email, name, link('/verify-email', token)))
+  }
+
   return {
-    /** New accounts start with no clubs: they create one or join with an invite. */
+    /** New accounts start with no clubs and an unverified email. */
     async signup(input: SignupInput): Promise<Account> {
       const error = validateSignupInput(input)
       if (error) throw badRequest(error)
@@ -47,8 +76,9 @@ export function createAccountService(prisma: PrismaClient) {
       if (await prisma.member.findUnique({ where: { email }, select: { id: true } })) {
         throw conflict('An account with that email already exists. Try signing in.')
       }
+      let member
       try {
-        return await prisma.member.create({
+        member = await prisma.member.create({
           data: {
             name: input.name.trim(),
             email,
@@ -63,6 +93,9 @@ export function createAccountService(prisma: PrismaClient) {
         }
         throw cause
       }
+      // A delivery failure must not block signup; the member can resend.
+      await sendVerification(member.id, member.name, member.email)
+      return toAccount(member)
     },
 
     async login(input: LoginInput): Promise<Account> {
@@ -76,7 +109,115 @@ export function createAccountService(prisma: PrismaClient) {
         throw invalidCredentials()
       }
       if (!(await verifyPassword(input.password, member.passwordHash))) throw invalidCredentials()
-      return { id: member.id, name: member.name, email: member.email }
+      return toAccount(member)
+    },
+
+    /** Send (again) the confirmation link for the account's current email. */
+    async resendVerification(memberId: string) {
+      const member = await prisma.member.findUniqueOrThrow({
+        where: { id: memberId },
+        select: ACCOUNT_FIELDS,
+      })
+      if (member.emailVerifiedAt) return
+      if (!(await sendVerification(member.id, member.name, member.email))) {
+        throw new HttpError(502, 'We could not send the email right now. Try again in a minute.')
+      }
+    },
+
+    /**
+     * Click on a confirmation link. Confirms the current address, or — when
+     * the link was sent to a new address — switches the account to it.
+     */
+    async verifyEmail(token: string): Promise<Account> {
+      const { member, email } = await tokens.consume(token, 'VERIFY_EMAIL')
+      if (member.deletedAt)
+        throw badRequest('This link is invalid or has expired. Request a new one.')
+      if (email === member.email) {
+        return toAccount(
+          await prisma.member.update({
+            where: { id: member.id },
+            data: { emailVerifiedAt: member.emailVerifiedAt ?? new Date() },
+            select: ACCOUNT_FIELDS,
+          }),
+        )
+      }
+      let updated
+      try {
+        updated = await prisma.member.update({
+          where: { id: member.id },
+          data: { email, emailVerifiedAt: new Date() },
+          select: ACCOUNT_FIELDS,
+        })
+      } catch (cause) {
+        if (isUniqueViolation(cause)) throw emailTaken()
+        throw cause
+      }
+      // Tell the old address, in case the change wasn't the owner's doing.
+      await sendSafely(mailer, emailChangedMail(member.email, member.name, email))
+      logger.info('email changed', { memberId: member.id })
+      return toAccount(updated)
+    },
+
+    /**
+     * Start a password reset. Always succeeds from the caller's point of view
+     * so it cannot be used to discover which emails have accounts; the email
+     * is sent in the background so timing does not reveal it either.
+     */
+    async requestPasswordReset(rawEmail: string) {
+      const email = normalizeEmail(rawEmail)
+      if (validateEmail(email)) return
+      const member = await prisma.member.findUnique({
+        where: { email },
+        select: { id: true, name: true, deletedAt: true },
+      })
+      if (!member || member.deletedAt) return
+      void (async () => {
+        const token = await tokens.issue(member.id, 'RESET_PASSWORD', email)
+        await sendSafely(
+          mailer,
+          resetPasswordMail(email, member.name, link('/reset-password', token)),
+        )
+      })().catch((error) => logger.error('password reset email failed', { error }))
+    },
+
+    /** Finish a password reset. Ends every existing session. */
+    async resetPassword(token: string, password: string): Promise<Account> {
+      const error = validateNewPassword(password)
+      if (error) throw badRequest(error)
+      const { member, email } = await tokens.consume(token, 'RESET_PASSWORD')
+      if (member.deletedAt || member.email !== email) {
+        throw badRequest('This link is invalid or has expired. Request a new one.')
+      }
+      const [, updated] = await prisma.$transaction([
+        prisma.session.deleteMany({ where: { memberId: member.id } }),
+        prisma.member.update({
+          where: { id: member.id },
+          // Opening the emailed link also proves the member controls the address.
+          data: {
+            passwordHash: await hashPassword(password),
+            emailVerifiedAt: member.emailVerifiedAt ?? new Date(),
+          },
+          select: ACCOUNT_FIELDS,
+        }),
+        prisma.emailToken.deleteMany({ where: { memberId: member.id, usedAt: null } }),
+      ])
+      await sendSafely(mailer, passwordChangedMail(member.email, member.name, appUrl))
+      logger.info('password reset', { memberId: member.id })
+      return toAccount(updated)
+    },
+
+    /** Change password while signed in. The caller ends the other sessions. */
+    async changePassword(memberId: string, currentPassword: string, newPassword: string) {
+      const error = validateNewPassword(newPassword)
+      if (error) throw badRequest(error)
+      await confirmPassword(memberId, currentPassword)
+      const member = await prisma.member.update({
+        where: { id: memberId },
+        data: { passwordHash: await hashPassword(newPassword) },
+        select: { name: true, email: true },
+      })
+      await sendSafely(mailer, passwordChangedMail(member.email, member.name, appUrl))
+      logger.info('password changed', { memberId })
     },
 
     /** Account, reading history across all clubs, and clubs you own. */
@@ -91,6 +232,7 @@ export function createAccountService(prisma: PrismaClient) {
               include: {
                 club: { select: { id: true, name: true } },
                 _count: { select: { checkpoints: true } },
+                reviews: { where: { memberId }, select: { rating: true } },
               },
             },
           },
@@ -129,11 +271,13 @@ export function createAccountService(prisma: PrismaClient) {
           checkpointIndex: checkpoint.index,
           checkpointLabel: checkpoint.label,
           checkpointCount: book._count.checkpoints,
+          myRating: book.reviews[0]?.rating ?? null,
         }))
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
 
       return {
-        account,
+        account: toAccount(account),
+        pendingEmail: await tokens.pendingEmail(memberId, account.email),
         history,
         ownedClubs: owned.map((club) => ({
           id: club.id,
@@ -146,28 +290,36 @@ export function createAccountService(prisma: PrismaClient) {
     async updateName(memberId: string, name: string): Promise<Account> {
       const error = validateName(name)
       if (error) throw badRequest(error)
-      return prisma.member.update({
-        where: { id: memberId },
-        data: { name: name.trim() },
-        select: ACCOUNT_FIELDS,
-      })
+      return toAccount(
+        await prisma.member.update({
+          where: { id: memberId },
+          data: { name: name.trim() },
+          select: ACCOUNT_FIELDS,
+        }),
+      )
     },
 
-    /** Changing the sign-in email requires the current password. */
-    async changeEmail(memberId: string, email: string, password: string): Promise<Account> {
-      const error = validateEmail(email)
+    /**
+     * Change the sign-in email. Requires the current password, and the email
+     * only switches once the link sent to the new address is clicked.
+     */
+    async requestEmailChange(memberId: string, rawEmail: string, password: string) {
+      const error = validateEmail(rawEmail)
       if (error) throw badRequest(error)
+      const email = normalizeEmail(rawEmail)
       await confirmPassword(memberId, password)
-      try {
-        return await prisma.member.update({
-          where: { id: memberId },
-          data: { email: normalizeEmail(email) },
-          select: ACCOUNT_FIELDS,
-        })
-      } catch (cause) {
-        if (isUniqueViolation(cause)) throw emailTaken()
-        throw cause
+      const member = await prisma.member.findUniqueOrThrow({
+        where: { id: memberId },
+        select: ACCOUNT_FIELDS,
+      })
+      if (email === member.email) throw badRequest('That is already your email address.')
+      if (await prisma.member.findUnique({ where: { email }, select: { id: true } })) {
+        throw emailTaken()
       }
+      if (!(await sendVerification(memberId, member.name, email))) {
+        throw new HttpError(502, 'We could not send the email right now. Try again in a minute.')
+      }
+      return { pendingEmail: email }
     },
 
     /**
@@ -193,12 +345,15 @@ export function createAccountService(prisma: PrismaClient) {
         prisma.membership.deleteMany({ where: { memberId } }),
         prisma.clubBlock.deleteMany({ where: { memberId } }),
         prisma.progress.deleteMany({ where: { memberId } }),
+        prisma.vote.deleteMany({ where: { memberId } }),
+        prisma.emailToken.deleteMany({ where: { memberId } }),
         prisma.member.update({
           where: { id: memberId },
           data: {
             name: 'Former member',
             email: `deleted-${memberId}@members.invalid`,
             passwordHash: null,
+            emailVerifiedAt: null,
             deletedAt: new Date(),
           },
         }),
