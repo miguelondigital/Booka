@@ -2,9 +2,9 @@ import { Router } from 'express'
 import { requireAccount } from '../auth/sessions.js'
 import type { RateLimiters } from '../security.js'
 import type { ClubService } from '../services/clubs.js'
-import { bookField, stringField } from './fields.js'
+import { bookField, stringField, stringOrNull } from './fields.js'
 
-/** Clubs, owner tools and invites. All require a signed-in member. */
+/** Clubs, owner tools, invites and Explore. All require a signed-in member. */
 export function clubsRouter(clubs: ClubService, limits: RateLimiters): Router {
   const router = Router()
 
@@ -18,6 +18,7 @@ export function clubsRouter(clubs: ClubService, limits: RateLimiters): Router {
     const card = await clubs.createClub(requireAccount(res).id, {
       name: stringField(req.body, 'name'),
       book: bookField(book),
+      genre: stringOrNull(req.body, 'genre'),
     })
     res.status(201).json(card)
   })
@@ -28,6 +29,15 @@ export function clubsRouter(clubs: ClubService, limits: RateLimiters): Router {
 
   router.patch('/clubs/:clubId', async (req, res) => {
     await clubs.rename(req.params.clubId, requireAccount(res).id, stringField(req.body, 'name'))
+    res.status(204).end()
+  })
+
+  // Show or hide the club on Explore, with its genre (owner).
+  router.put('/clubs/:clubId/listing', async (req, res) => {
+    await clubs.setListing(req.params.clubId, requireAccount(res).id, {
+      listed: (req.body as { listed?: unknown } | undefined)?.listed === true,
+      genre: stringOrNull(req.body, 'genre'),
+    })
     res.status(204).end()
   })
 
@@ -72,6 +82,16 @@ export function clubsRouter(clubs: ClubService, limits: RateLimiters): Router {
   router.delete('/clubs/:clubId/blocks/:memberId', async (req, res) => {
     await clubs.unblock(req.params.clubId, requireAccount(res).id, req.params.memberId)
     res.status(204).end()
+  })
+
+  // Listed clubs; ?genre= narrows to one genre.
+  router.get('/explore', async (req, res) => {
+    const genre = typeof req.query.genre === 'string' ? req.query.genre : ''
+    res.json({ clubs: await clubs.explore(requireAccount(res).id, genre) })
+  })
+
+  router.post('/explore/:clubId/join', limits.invites, async (req, res) => {
+    res.json(await clubs.joinListed(String(req.params.clubId), requireAccount(res).id))
   })
 
   router.get('/invites/:code', limits.invites, async (req, res) => {

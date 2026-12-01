@@ -428,6 +428,8 @@ async function deleteAccount() {
 
 .history__title {
   font-family: var(--font-serif);
+  /* Titles of books are set in italic, as in print. */
+  font-style: italic;
   font-weight: 600;
   font-size: 1.05rem;
   color: var(--ink);

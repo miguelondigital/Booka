@@ -112,6 +112,50 @@ export function createAccountService(
       return toAccount(member)
     },
 
+    /**
+     * Sign in (or sign up) with a Google account whose email Google verified.
+     * An existing account with that email is used. If that account never
+     * confirmed its email, whoever created it may not own the address, so its
+     * password, sessions and pending email links are dropped; the owner can set
+     * a password again with "Forgot your password?".
+     */
+    async signInWithGoogle(profile: { email: string; name: string }): Promise<Account> {
+      const email = normalizeEmail(profile.email)
+      if (validateEmail(email)) throw badRequest('Google did not share a usable email address.')
+      const existing = await prisma.member.findUnique({ where: { email }, select: ACCOUNT_FIELDS })
+      if (existing?.emailVerifiedAt) return toAccount(existing)
+      if (existing) {
+        const [, , updated] = await prisma.$transaction([
+          prisma.session.deleteMany({ where: { memberId: existing.id } }),
+          prisma.emailToken.deleteMany({ where: { memberId: existing.id, usedAt: null } }),
+          prisma.member.update({
+            where: { id: existing.id },
+            data: { emailVerifiedAt: new Date(), passwordHash: null },
+            select: ACCOUNT_FIELDS,
+          }),
+        ])
+        logger.info('google sign-in claimed unverified account', { memberId: existing.id })
+        return toAccount(updated)
+      }
+      const name =
+        profile.name.trim().slice(0, LIMITS.nameMax).trim() ||
+        email.split('@')[0]!.slice(0, LIMITS.nameMax)
+      try {
+        return toAccount(
+          await prisma.member.create({
+            data: { name, email, emailVerifiedAt: new Date() },
+            select: ACCOUNT_FIELDS,
+          }),
+        )
+      } catch (cause) {
+        // Lost a race with a concurrent sign-in for the same email.
+        if (!isUniqueViolation(cause)) throw cause
+        return toAccount(
+          await prisma.member.findUniqueOrThrow({ where: { email }, select: ACCOUNT_FIELDS }),
+        )
+      }
+    },
+
     /** Send (again) the confirmation link for the account's current email. */
     async resendVerification(memberId: string) {
       const member = await prisma.member.findUniqueOrThrow({

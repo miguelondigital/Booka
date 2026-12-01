@@ -271,6 +271,8 @@ async function submit() {
 
 .suggestion__title {
   font-family: var(--font-serif);
+  /* Titles of books are set in italic, as in print. */
+  font-style: italic;
   font-weight: 600;
   overflow-wrap: anywhere;
 }

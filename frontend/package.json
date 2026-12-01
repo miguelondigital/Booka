@@ -17,6 +17,8 @@
     "lint:check": "oxlint . && eslint ."
   },
   "dependencies": {
+    "@fontsource-variable/eb-garamond": "^5.3.0",
+    "@fontsource-variable/source-sans-3": "^5.3.1",
     "@sentry/vue": "^11.8.0",
     "pinia": "^4.0.3",
     "vue": "^3.5.42",

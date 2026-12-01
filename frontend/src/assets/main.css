@@ -1,51 +1,65 @@
 :root {
-  --bg: #f6f1e9;
-  --surface: #fffdf9;
-  --surface-2: #f2ebe0;
-  --ink: #23201b;
-  --ink-2: #5c564c;
-  --ink-3: #6f685d;
-  --line: #e3dacb;
-  --accent: #2f5d50;
-  --accent-hover: #264d42;
-  --accent-ink: #ffffff;
-  --accent-soft: #e2ece6;
-  --veil: #7a5a1f;
-  --veil-soft: #f7efdc;
-  --veil-line: #e8d7b0;
-  --danger: #a33a2b;
-  --danger-soft: #f9e7e3;
-  --focus: #2f5d50;
-  --shadow: 0 1px 2px rgb(60 45 20 / 6%), 0 4px 16px rgb(60 45 20 / 6%);
+  /* Palette: colorhunt.co/palette/ad8b73ceab93e3caa5fffbe9 — cream, sand, tan, mocha.
+     Walnut and the inks are deeper shades of the mocha, for readable text and buttons. */
+  --cream: #fffbe9;
+  --sand: #e3caa5;
+  --tan: #ceab93;
+  --mocha: #ad8b73;
 
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
-  --radius: 14px;
-  --radius-sm: 9px;
+  --bg: #f7efdc;
+  --surface: var(--cream);
+  --surface-2: #f2e6ce;
+  --ink: #33261c;
+  --ink-2: #5a4636;
+  --ink-3: #735c49;
+  --line: #e6d4b5;
+  --line-strong: var(--tan);
+  --input-line: var(--mocha);
+  --accent: #6b4e3a;
+  --accent-hover: #574030;
+  --accent-ink: var(--cream);
+  --accent-soft: #efe1c9;
+  --veil: #85603e;
+  --veil-soft: #f6ead3;
+  --veil-line: var(--sand);
+  --danger: #9a3b2c;
+  --danger-soft: #f7e3da;
+  --focus: #6b4e3a;
+  --shadow: 0 1px 1px rgb(90 64 40 / 5%), 0 10px 28px -14px rgb(90 64 40 / 22%);
+
+  --font-sans:
+    'Source Sans 3 Variable', 'Source Sans 3', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-serif:
+    'EB Garamond Variable', 'EB Garamond', 'Iowan Old Style', 'Palatino Linotype', Palatino,
+    Georgia, serif;
+  --radius: 10px;
+  --radius-sm: 6px;
 
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161412;
-    --surface: #1f1c19;
-    --surface-2: #29251f;
-    --ink: #f1ebe2;
-    --ink-2: #c3baad;
-    --ink-3: #a59d90;
-    --line: #38322a;
-    --accent: #86c2ad;
-    --accent-hover: #9fd2c0;
-    --accent-ink: #0f201a;
-    --accent-soft: #1f322b;
-    --veil: #e2c27f;
-    --veil-soft: #2b2418;
-    --veil-line: #4a3d22;
-    --danger: #f08f7f;
-    --danger-soft: #3a201b;
-    --focus: #86c2ad;
-    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 16px rgb(0 0 0 / 25%);
+    --bg: #1c1611;
+    --surface: #251e17;
+    --surface-2: #2f261d;
+    --ink: #f4ead6;
+    --ink-2: #d6c3a8;
+    --ink-3: #b39c83;
+    --line: #3b3026;
+    --line-strong: #5a4836;
+    --input-line: #85705c;
+    --accent: var(--sand);
+    --accent-hover: #eed9b9;
+    --accent-ink: #2a1f16;
+    --accent-soft: #3a2e22;
+    --veil: #d9b78f;
+    --veil-soft: #2e2419;
+    --veil-line: #4d3d2b;
+    --danger: #ee9a86;
+    --danger-soft: #3a211b;
+    --focus: var(--sand);
+    --shadow: 0 1px 1px rgb(0 0 0 / 25%), 0 10px 28px -14px rgb(0 0 0 / 55%);
     color-scheme: dark;
   }
 }
@@ -66,8 +80,9 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1.55;
+  font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -75,9 +90,24 @@ h1,
 h2,
 h3 {
   font-family: var(--font-serif);
-  font-weight: 600;
-  line-height: 1.2;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.005em;
+  font-variant-numeric: oldstyle-nums;
   margin: 0;
+}
+
+/* Titles of books, set in italic as in print. */
+cite {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 1.08em;
+  color: var(--ink);
+}
+
+::selection {
+  background: var(--sand);
+  color: #33261c;
 }
 
 p {
@@ -90,6 +120,11 @@ textarea,
 select {
   font: inherit;
   color: inherit;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--accent);
 }
 
 :focus-visible {
@@ -116,11 +151,11 @@ select {
   box-shadow: var(--shadow);
 }
 
+/* A quiet line above a title, set like a book's half-title. */
 .eyebrow {
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 1.05rem;
   color: var(--ink-3);
 }
 
@@ -131,11 +166,12 @@ select {
   justify-content: center;
   gap: 0.4rem;
   min-height: 40px;
-  padding: 0.5rem 1rem;
-  border-radius: 999px;
+  padding: 0.45rem 1.05rem;
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   font-weight: 600;
   font-size: 0.9375rem;
+  letter-spacing: 0.01em;
   text-decoration: none;
   cursor: pointer;
   transition:
@@ -160,7 +196,7 @@ select {
 
 .btn-ghost {
   background: transparent;
-  border-color: var(--line);
+  border-color: var(--line-strong);
   color: var(--ink);
 }
 
@@ -195,8 +231,8 @@ select {
   width: 100%;
   padding: 0.65rem 0.8rem;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--bg);
+  border: 1px solid var(--input-line);
+  background: var(--surface);
   transition: border-color 0.15s ease;
 }
 
@@ -204,6 +240,15 @@ select {
   border-color: var(--accent);
   outline: none;
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+select.input {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23ad8b73' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  cursor: pointer;
 }
 
 textarea.input {
@@ -225,11 +270,11 @@ textarea.input {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.15rem 0.6rem;
-  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  border-radius: 4px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -238,7 +283,7 @@ textarea.input {
 .page {
   max-width: 1160px;
   margin: 0 auto;
-  padding: 1.5rem 1rem 3rem;
+  padding: 2rem 1.25rem 4rem;
 }
 
 .page--narrow {
@@ -251,15 +296,16 @@ textarea.input {
   align-items: flex-end;
   justify-content: space-between;
   gap: 0.75rem 1rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.75rem;
 }
 
 .page-title {
-  font-size: 1.8rem;
+  font-size: clamp(2rem, 4.5vw, 2.6rem);
 }
 
 .page-lede {
   color: var(--ink-2);
+  max-width: 62ch;
 }
 
 .stack {
@@ -270,11 +316,11 @@ textarea.input {
 .section {
   display: grid;
   gap: 0.8rem;
-  padding: 1.1rem 1.15rem;
+  padding: 1.25rem 1.35rem;
 }
 
 .section__title {
-  font-size: 1.15rem;
+  font-size: 1.4rem;
 }
 
 .section__hint {
@@ -291,7 +337,8 @@ textarea.input {
   color: var(--accent);
   font-weight: 600;
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-color: var(--tan);
+  text-underline-offset: 3px;
 }
 
 .back-link {
@@ -311,12 +358,12 @@ textarea.input {
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.1rem 0.55rem;
-  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  border-radius: 4px;
   border: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--ink-2);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -344,7 +391,7 @@ textarea.input {
 
 .btn-danger {
   background: var(--danger);
-  color: #fff;
+  color: var(--surface);
 }
 
 .btn-danger:not(:disabled):hover {
@@ -395,7 +442,7 @@ textarea.input {
 }
 
 .panel__title {
-  font-size: 1.6rem;
+  font-size: 2rem;
 }
 
 /* Full-page loading / empty / error states */

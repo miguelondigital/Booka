@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { LIMITS, validateLoginInput, validateSignupInput } from '@shared/validation'
+import { api } from '@/data/api'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ mode: 'login' | 'signup' }>()
@@ -13,8 +14,22 @@ const router = useRouter()
 const name = ref('')
 const email = ref('')
 const password = ref('')
-const error = ref<string | null>(null)
+// Set when Google sign-in was cancelled or failed (the server sends ?error=google).
+const error = ref<string | null>(
+  route.query.error === 'google'
+    ? "Google sign-in didn't work. Try again, or use your email and password."
+    : null,
+)
 const submitting = ref(false)
+const googleEnabled = ref(false)
+
+onMounted(async () => {
+  try {
+    googleEnabled.value = (await api.authOptions()).google
+  } catch {
+    // Server unreachable: just don't offer Google.
+  }
+})
 
 const isSignup = computed(() => props.mode === 'signup')
 const showDemoHint = import.meta.env.DEV
@@ -31,6 +46,11 @@ function redirectTarget(): string {
     ? target
     : '/'
 }
+
+/** A full-page visit to the server, which sends the browser on to Google. */
+const googleHref = computed(
+  () => `/api/auth/google?${new URLSearchParams({ redirect: redirectTarget() }).toString()}`,
+)
 
 async function onSubmit() {
   error.value = isSignup.value
@@ -121,14 +141,23 @@ async function onSubmit() {
         </button>
       </form>
 
+      <template v-if="googleEnabled">
+        <p class="auth__or" aria-hidden="true">or</p>
+        <a :href="googleHref" class="btn btn-ghost auth__google">Continue with Google</a>
+      </template>
+
       <p class="auth__switch">
         <template v-if="isSignup">
           Already have an account?
-          <RouterLink :to="{ name: 'login', query: route.query }">Sign in</RouterLink>
+          <RouterLink :to="{ name: 'login', query: { ...route.query, error: undefined } }"
+            >Sign in</RouterLink
+          >
         </template>
         <template v-else>
           New here?
-          <RouterLink :to="{ name: 'signup', query: route.query }">Create an account</RouterLink>
+          <RouterLink :to="{ name: 'signup', query: { ...route.query, error: undefined } }"
+            >Create an account</RouterLink
+          >
         </template>
       </p>
 
@@ -156,7 +185,7 @@ async function onSubmit() {
 }
 
 .auth__title {
-  font-size: 1.75rem;
+  font-size: 2.25rem;
 }
 
 .auth__lede {
@@ -182,6 +211,16 @@ async function onSubmit() {
 .auth__submit {
   width: 100%;
   margin-top: 0.25rem;
+}
+
+.auth__or {
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--ink-3);
+}
+
+.auth__google {
+  width: 100%;
 }
 
 .auth__switch {

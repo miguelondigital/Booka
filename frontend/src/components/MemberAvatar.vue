@@ -5,7 +5,8 @@ const props = withDefaults(defineProps<{ memberId: string; name: string; size?: 
   size: 'md',
 })
 
-const palette = ['#c0643f', '#3e72a8', '#7a5bb0', '#2f7d62', '#b2853a', '#a34d6d']
+// Muted, bookish tones; each keeps cream initials readable (4.5:1 or more).
+const palette = ['#6b4e3a', '#8a5a44', '#5f6a47', '#7a5c3e', '#4f5d66', '#7b4f57']
 
 const color = computed(() => {
   let hash = 0
@@ -31,8 +32,9 @@ const color = computed(() => {
   place-items: center;
   flex: none;
   border-radius: 50%;
-  color: #fff;
-  font-weight: 700;
+  color: #fffbe9;
+  font-family: var(--font-serif);
+  font-weight: 600;
   line-height: 1;
 }
 

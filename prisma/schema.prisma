@@ -20,11 +20,17 @@ model Club {
   owner       Member       @relation("OwnedClubs", fields: [ownerId], references: [id])
   // Shareable join code. Resetting it makes old invite links stop working.
   inviteCode  String       @unique
+  // Shown on Explore (opt-in by the owner); a genre is required while listed.
+  listed      Boolean      @default(false)
+  // One of GENRES in shared/genres.ts.
+  genre       String?
   books       Book[]
   memberships Membership[]
   blocks      ClubBlock[]
   suggestions Suggestion[]
   createdAt   DateTime     @default(now())
+
+  @@index([listed, createdAt])
 }
 
 // A book as read by one club. The club's current book is the one started

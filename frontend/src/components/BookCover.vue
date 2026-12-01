@@ -35,13 +35,24 @@ watch(
   display: grid;
   place-items: end start;
   overflow: hidden;
+  /* No cover image: a cloth binding with a spine and a stamped frame. */
+  position: relative;
   background:
-    linear-gradient(90deg, rgb(0 0 0 / 18%) 0 3px, transparent 3px),
-    linear-gradient(160deg, #3b6f60, #1f3d35);
-  color: #f3ead8;
+    linear-gradient(90deg, rgb(0 0 0 / 22%) 0 3px, rgb(255 255 255 / 6%) 3px 4px, transparent 4px),
+    linear-gradient(160deg, #8a6a52, #5a4030);
+  color: var(--sand);
   font-family: var(--font-serif);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.1;
+}
+
+.cover:not(:has(.cover__image))::after {
+  content: '';
+  position: absolute;
+  inset: 3px 3px 3px 6px;
+  border: 1px solid rgb(227 202 165 / 45%);
+  border-radius: 1px;
+  pointer-events: none;
 }
 
 .cover__image {
@@ -78,6 +89,6 @@ watch(
   border-radius: 4px 8px 8px 4px;
   font-size: 0.55rem;
   line-height: 1.15;
-  box-shadow: 0 6px 14px rgb(31 61 53 / 30%);
+  box-shadow: 0 6px 14px -4px rgb(60 40 25 / 35%);
 }
 </style>

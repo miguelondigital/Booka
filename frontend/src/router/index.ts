@@ -4,6 +4,7 @@ import AccountView from '@/views/AccountView.vue'
 import AuthView from '@/views/AuthView.vue'
 import ClubSettingsView from '@/views/ClubSettingsView.vue'
 import ClubView from '@/views/ClubView.vue'
+import ExploreView from '@/views/ExploreView.vue'
 import HomeView from '@/views/HomeView.vue'
 import JoinView from '@/views/JoinView.vue'
 import NewBookView from '@/views/NewBookView.vue'
@@ -30,6 +31,12 @@ const router = createRouter({
       name: 'account',
       component: AccountView,
       meta: { requiresAuth: true, title: 'Your account' },
+    },
+    {
+      path: '/explore',
+      name: 'explore',
+      component: ExploreView,
+      meta: { requiresAuth: true, title: 'Explore clubs' },
     },
     {
       path: '/clubs/new',
@@ -121,6 +128,8 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   await auth.ensureLoaded()
   if (to.meta.requiresAuth && !auth.account) {
+    // Signed-out visitors at / see the landing page (rendered by App.vue).
+    if (to.name === 'home') return
     return { name: 'login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
   }
   if (to.meta.guestOnly && auth.account) return { name: 'home' }

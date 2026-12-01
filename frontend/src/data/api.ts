@@ -7,7 +7,9 @@ import type {
   BookSummary,
   ClubCard,
   ClubDetail,
+  ClubListingInput,
   Discussion,
+  ExploreClub,
   InvitePreview,
   LoginInput,
   MeetingItem,
@@ -45,6 +47,11 @@ export const api = {
       if (error instanceof ApiError && error.status === 401) return null
       throw error
     }
+  },
+
+  /** Sign-in options the server has set up (e.g. Google). */
+  authOptions(): Promise<{ google: boolean }> {
+    return requestJson('/api/auth/options', { allowUnauthorized: true })
   },
 
   async login(input: LoginInput): Promise<Account> {
@@ -187,6 +194,21 @@ export const api = {
     return requestJson(`${club(clubId)}/blocks/${encodeURIComponent(memberId)}`, {
       method: 'DELETE',
     })
+  },
+
+  setListing(clubId: string, input: ClubListingInput): Promise<void> {
+    return requestJson(`${club(clubId)}/listing`, { method: 'PUT', body: input })
+  },
+
+  // ---- Explore ----------------------------------------------------------
+  /** Listed clubs; an empty genre means all of them. */
+  async explore(genre: string): Promise<ExploreClub[]> {
+    const query = genre ? `?${new URLSearchParams({ genre }).toString()}` : ''
+    return (await requestJson<{ clubs: ExploreClub[] }>(`/api/explore${query}`)).clubs
+  },
+
+  joinListed(clubId: string): Promise<{ clubId: string }> {
+    return requestJson(`/api/explore/${encodeURIComponent(clubId)}/join`, { method: 'POST' })
   },
 
   // ---- Invites ----------------------------------------------------------

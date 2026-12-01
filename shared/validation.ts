@@ -1,4 +1,6 @@
+import { isGenre } from './genres.js'
 import type {
+  ClubListingInput,
   LoginInput,
   NewBookInput,
   NewMeetingInput,
@@ -111,6 +113,21 @@ export function validateClubName(name: string): string | null {
   if (trimmed.length > LIMITS.clubNameMax)
     return `Club names can be at most ${LIMITS.clubNameMax} characters.`
   return null
+}
+
+/** A club's genre: one from the list, or none. */
+export function validateGenre(genre: string | null | undefined): string | null {
+  return genre === null || genre === undefined || isGenre(genre)
+    ? null
+    : 'Pick a genre from the list.'
+}
+
+/** Listing on Explore needs a genre. */
+export function validateListing(input: ClubListingInput): string | null {
+  return (
+    validateGenre(input.genre) ??
+    (input.listed && !input.genre ? 'Pick a genre to list your club on Explore.' : null)
+  )
 }
 
 /** Returns an error message, or null when the title and author are valid. */

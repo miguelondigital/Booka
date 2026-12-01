@@ -2,6 +2,8 @@
 // Checkpoints are referenced by their 0-based `index` within a book,
 // because that is what the visibility rule compares.
 
+import type { Genre } from './genres.js'
+
 export interface Club {
   id: string
   name: string
@@ -130,6 +132,9 @@ export interface ClubDetail {
   ownerId: string
   /** Any member may share it; only the owner can reset it. */
   inviteCode: string
+  /** Shown on Explore. */
+  listed: boolean
+  genre: Genre | null
   /** Newest first; the first one is the current book. */
   books: BookSummary[]
   members: ClubMember[]
@@ -309,6 +314,27 @@ export interface NewBookInput {
 export interface NewClubInput {
   name: string
   book: NewBookInput
+  /** One of GENRES (shared/genres.ts), or none. */
+  genre?: string | null
+}
+
+/** PUT /api/clubs/:clubId/listing — owner only. */
+export interface ClubListingInput {
+  listed: boolean
+  genre: string | null
+}
+
+/**
+ * A club on Explore. Deliberately only these fields: no discussion, progress
+ * or reviews, so browsing can't spoil anything.
+ */
+export interface ExploreClub {
+  id: string
+  name: string
+  genre: Genre
+  memberCount: number
+  currentBook: { title: string; coverId: number | null } | null
+  isMember: boolean
 }
 
 /** Client input for a new thread. There is deliberately no checkpoint field. */

@@ -176,7 +176,8 @@ function move(index: number) {
 }
 
 .book__title {
-  font-size: 1.25rem;
+  font-size: 1.6rem;
+  font-style: italic;
 }
 
 .book__author {

@@ -8,7 +8,9 @@ import type {
   BookSearchResult,
   BookSummary,
   ClubCard,
+  ClubDetail,
   Discussion,
+  ExploreClub,
   MeetingItem,
   ProgressResult,
   ReactionSummary,
@@ -537,6 +539,122 @@ describe.skipIf(!databaseUrl)('features (PostgreSQL)', () => {
         (await member.client.request(`${path}/meetings/nope`, { method: 'DELETE', body: {} }))
           .status,
       ).toBe(403)
+    })
+  })
+
+  describe('explore', () => {
+    const setListing = (client: Client, clubId: string, body: Record<string, unknown>) =>
+      client.request(`/api/clubs/${clubId}/listing`, { method: 'PUT', body })
+
+    const explore = (client: Client, genre = '') =>
+      json<{ clubs: ExploreClub[] }>(
+        client.request(`/api/explore${genre ? `?genre=${encodeURIComponent(genre)}` : ''}`),
+      ).then(({ clubs }) => clubs)
+
+    const joinListed = (client: Client, clubId: string) =>
+      client.request(`/api/explore/${clubId}/join`, { method: 'POST', body: {} })
+
+    it('starts unlisted; only the owner can list it, and only with a genre', async () => {
+      const { owner, member, clubId } = await clubWithTwo()
+      const before = await json<ClubDetail>(owner.client.request(`/api/clubs/${clubId}`))
+      expect(before).toMatchObject({ listed: false, genre: null })
+
+      expect((await setListing(owner.client, clubId, { listed: true, genre: null })).status).toBe(
+        400,
+      )
+      expect(
+        (await setListing(owner.client, clubId, { listed: true, genre: 'Poetry?' })).status,
+      ).toBe(400)
+      expect(
+        (await setListing(member.client, clubId, { listed: true, genre: 'Fantasy' })).status,
+      ).toBe(403)
+      expect(
+        (await setListing(owner.client, clubId, { listed: true, genre: 'Fantasy' })).status,
+      ).toBe(204)
+      const after = await json<ClubDetail>(member.client.request(`/api/clubs/${clubId}`))
+      expect(after).toMatchObject({ listed: true, genre: 'Fantasy' })
+    })
+
+    it('takes an optional genre when creating a club', async () => {
+      const { client } = await newUser()
+      const create = (genre: unknown) =>
+        client.request('/api/clubs', {
+          method: 'POST',
+          body: {
+            name: 'Genre Club',
+            genre,
+            book: { title: 'T', author: 'A', checkpoints: ['1', '2'] },
+          },
+        })
+      expect((await create('Westerns')).status).toBe(400)
+      const created = await create('Classics')
+      expect(created.status).toBe(201)
+      const { id } = await json<ClubCard>(created)
+      expect(await json<ClubDetail>(client.request(`/api/clubs/${id}`))).toMatchObject({
+        listed: false,
+        genre: 'Classics',
+      })
+      // Having a genre doesn't list it.
+      expect((await explore(client)).some((club) => club.id === id)).toBe(false)
+    })
+
+    it('shows listed clubs with only the card fields, filtered by genre', async () => {
+      const { owner, clubId } = await clubWithTwo()
+      const outsider = await newUser('Outsider')
+      expect((await explore(outsider.client)).some((club) => club.id === clubId)).toBe(false)
+
+      await setListing(owner.client, clubId, { listed: true, genre: 'Mystery/Thriller' })
+      const listed = (await explore(outsider.client, 'Mystery/Thriller')).find(
+        (club) => club.id === clubId,
+      )
+      expect(listed).toEqual<ExploreClub>({
+        id: clubId,
+        name: 'Feature Club',
+        genre: 'Mystery/Thriller',
+        memberCount: 2,
+        currentBook: { title: 'Test Book', coverId: null },
+        isMember: false,
+      })
+      expect((await explore(outsider.client, 'Romance')).some((club) => club.id === clubId)).toBe(
+        false,
+      )
+      expect((await outsider.client.request('/api/explore?genre=Nope')).status).toBe(400)
+      expect((await createClient(baseUrl).request('/api/explore')).status).toBe(401)
+
+      await setListing(owner.client, clubId, { listed: false, genre: 'Mystery/Thriller' })
+      expect((await explore(outsider.client)).some((club) => club.id === clubId)).toBe(false)
+    })
+
+    it('joins listed clubs only, and blocked members stay out', async () => {
+      const { owner, clubId, inviteCode } = await clubWithTwo()
+      const reader = await newUser('Reader')
+      expect((await joinListed(reader.client, clubId)).status).toBe(404)
+
+      await setListing(owner.client, clubId, { listed: true, genre: 'Fiction' })
+      const joined = await joinListed(reader.client, clubId)
+      expect(joined.status).toBe(200)
+      expect(await joined.json()).toEqual({ clubId })
+      expect((await joinListed(reader.client, clubId)).status).toBe(200) // already in: no-op
+      expect(await cardFor(reader.client, clubId)).toMatchObject({ memberCount: 3 })
+      expect(
+        (await explore(reader.client, 'Fiction')).find((club) => club.id === clubId),
+      ).toMatchObject({ isMember: true })
+
+      // Removed members are blocked: hidden from Explore and can't join from it.
+      await owner.client.request(`/api/clubs/${clubId}/members/${reader.account.id}`, {
+        method: 'DELETE',
+        body: {},
+      })
+      expect((await explore(reader.client)).some((club) => club.id === clubId)).toBe(false)
+      expect((await joinListed(reader.client, clubId)).status).toBe(403)
+
+      // Invite links still work while listed.
+      const invited = await newUser('Invited')
+      const viaInvite = await invited.client.request(`/api/invites/${inviteCode}/join`, {
+        method: 'POST',
+        body: {},
+      })
+      expect(viaInvite.status).toBe(200)
     })
   })
 })

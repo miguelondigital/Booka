@@ -14,11 +14,11 @@ const emit = defineEmits<{ logout: [] }>()
         <span class="brand__mark" aria-hidden="true">
           <svg
             viewBox="0 0 24 24"
-            width="20"
-            height="20"
+            width="24"
+            height="24"
             fill="none"
             stroke="currentColor"
-            stroke-width="1.8"
+            stroke-width="1.5"
             stroke-linecap="round"
             stroke-linejoin="round"
           >
@@ -30,6 +30,9 @@ const emit = defineEmits<{ logout: [] }>()
         </span>
         <span class="brand__name">Booka</span>
       </RouterLink>
+      <nav v-if="account" class="nav" aria-label="Main">
+        <RouterLink :to="{ name: 'explore' }" class="nav__link">Explore</RouterLink>
+      </nav>
       <div v-if="account" class="account">
         <RouterLink :to="{ name: 'account' }" class="account__link" title="Your account">
           <MemberAvatar :member-id="account.id" :name="account.name" />
@@ -56,10 +59,10 @@ const emit = defineEmits<{ logout: [] }>()
 .header__inner {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 1.25rem;
   max-width: 1160px;
   margin: 0 auto;
-  padding: 0.75rem 1rem;
+  padding: 0.85rem 1.25rem;
 }
 
 .brand {
@@ -74,21 +77,40 @@ const emit = defineEmits<{ logout: [] }>()
 .brand__mark {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--accent-ink);
+  color: var(--mocha);
 }
 
 .brand__name {
   font-family: var(--font-serif);
-  font-size: 1.3rem;
-  font-weight: 700;
+  font-size: 1.6rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+
+.nav {
+  margin-left: auto;
+}
+
+.nav__link {
+  padding: 0.35rem 0.15rem;
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.nav__link:hover {
+  color: var(--ink);
+}
+
+.nav__link.router-link-active {
+  color: var(--ink);
+  border-bottom-color: var(--tan);
 }
 
 .account {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -101,7 +123,7 @@ const emit = defineEmits<{ logout: [] }>()
   gap: 0.5rem;
   min-width: 0;
   padding: 0.2rem 0.6rem 0.2rem 0.2rem;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   color: inherit;
   text-decoration: none;
 }

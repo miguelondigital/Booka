@@ -20,6 +20,7 @@ export const testConfig = (databaseUrl: string, overrides: Partial<AppConfig> = 
   email: { provider: 'memory', apiKey: undefined, from: 'Booka <test@booka.test>' },
   sentryDsn: undefined,
   browserSentryDsn: undefined,
+  google: undefined,
   ...overrides,
 })
 
@@ -58,6 +59,8 @@ interface RequestOptions {
   method?: string
   body?: unknown
   headers?: Record<string, string>
+  /** 'manual' to inspect redirects (Google sign-in) instead of following them. */
+  redirect?: 'follow' | 'manual'
 }
 
 /** A tiny browser stand-in: sends JSON and keeps the session cookie. */
@@ -65,7 +68,7 @@ export function createClient(baseUrl: string) {
   let cookie = ''
   async function request(
     path: string,
-    { method = 'GET', body, headers = {} }: RequestOptions = {},
+    { method = 'GET', body, headers = {}, redirect = 'follow' }: RequestOptions = {},
   ) {
     const response = await fetch(`${baseUrl}${path}`, {
       method,
@@ -75,6 +78,7 @@ export function createClient(baseUrl: string) {
         ...headers,
       },
       body: body === undefined ? null : JSON.stringify(body),
+      redirect,
     })
     for (const setCookie of response.headers.getSetCookie()) {
       const pair = setCookie.split(';')[0] ?? ''

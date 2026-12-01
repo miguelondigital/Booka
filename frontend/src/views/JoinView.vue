@@ -53,8 +53,7 @@ async function join() {
       <h1 id="invite-heading" class="invite__name">{{ preview.club.name }}</h1>
       <p class="page-lede">
         <template v-if="preview.currentBook">
-          Reading <strong>{{ preview.currentBook.title }}</strong> by
-          {{ preview.currentBook.author }} ·
+          Reading <cite>{{ preview.currentBook.title }}</cite> by {{ preview.currentBook.author }} ·
         </template>
         {{ plural(preview.memberCount, 'member') }}
       </p>

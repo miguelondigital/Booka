@@ -42,6 +42,8 @@ join one with an invite code.
 
 ## Features
 
+- **Landing page:** signed-out visitors at `/` see what Booka is, with "Create an account" and
+  "Sign in". Signed-in members see the homepage instead.
 - **Homepage:** a card for every club you're in, showing the current book, your checkpoint, and
   where your club-mates are on a progress track. From here you can create a club or join one with
   an invite code or link.
@@ -51,6 +53,11 @@ join one with an invite code.
 - **Invites:** each club has one invite link (`/join/CODE`) and code. Any member can see and
   share it; only the owner can reset it, which stops old links working. Opening a link while
   signed out sends you to sign in, then back to the invite.
+- **Explore** (`/explore`): owners can list a club in club settings (off by default; needs a
+  genre from `shared/genres.ts`). Signed-in members browse listed clubs, newest 50 first, filter by
+  genre, and join without an invite. Cards show only the name, genre, current book (title and
+  cover) and member count, never discussion or progress. Blocked members don't see the club and
+  can't join from Explore.
 - **Books and history:** a club reads one book at a time. The owner starts the next book, and
   everyone begins at its first checkpoint. Past books stay in the book switcher and remain open:
   you can keep posting and updating progress, and filtering still uses your progress in that book.
@@ -131,6 +138,13 @@ ignored.
 - **Email verification:** sign-up emails a confirmation link (valid 24 hours). Until it's
   clicked, a banner asks the member to confirm, with a "Resend link" button. Unverified members
   can still use the app.
+- **Sign in with Google** (when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set): the
+  standard OAuth code flow, with a `state` cookie against forged callbacks. Google's verified
+  email decides the account: an existing account with that email is used, otherwise a new,
+  verified, passwordless one is created. If the existing account had never confirmed its email,
+  its password, sessions and pending email links are dropped, so whoever created it with someone
+  else's address loses access. Google-only members can add a password with "Forgot your
+  password?".
 - **Password reset:** "Forgot your password?" emails a single-use link (valid 1 hour).
   - The request always answers the same, whether or not the email has an account. The email is
     sent in the background, so response time doesn't reveal it either.
@@ -243,6 +257,7 @@ the API uses, for every member of every book in every club.
 | `EMAIL_PROVIDER` | for real email | `resend`, `postmark`, or `console` (default: log only) |
 | `EMAIL_API_KEY` | with a provider | Resend API key / Postmark server token |
 | `EMAIL_FROM` | with a provider | Sender, e.g. `Booka <no-reply@yourdomain.com>`, on a domain verified with the provider |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | "Continue with Google". Redirect URI: `<APP_URL>/api/auth/google/callback` |
 | `SENTRY_DSN` | no | Server error tracking |
 | `VITE_SENTRY_DSN` | no | Browser error tracking (read at build time) |
 | `DEMO_PASSWORD` | no | Password `db:seed` gives the demo accounts. If unset, they can't sign in. |
@@ -306,6 +321,9 @@ All endpoints are under `/api` and use JSON; writes must send `application/json`
 | GET | `/health`, `/health/db` | Server is running / PostgreSQL answers within 3 s |
 | POST | `/auth/signup`, `/auth/login`, `/auth/logout` | Accounts and sessions |
 | POST | `/auth/logout-all` | End every session of the account |
+| GET | `/auth/options` | `{ google }`: whether "Continue with Google" is set up |
+| GET | `/auth/google` | `?redirect=/path`: starts Google sign-in (browser navigation, not JSON) |
+| GET | `/auth/google/callback` | Google returns here; signs in and redirects (to `/login?error=google` on failure) |
 | GET | `/auth/me` | The signed-in account, incl. `emailVerified` (`401` if none) |
 | POST | `/auth/verify-email` | `{ token }` from the emailed link |
 | POST | `/auth/verify-email/resend` | Send a new confirmation link |
@@ -317,7 +335,7 @@ All endpoints are under `/api` and use JSON; writes must send `application/json`
 | PUT | `/account/password` | `{ currentPassword, newPassword }`: other devices are signed out |
 | DELETE | `/account` | `{ password }`: anonymise the account (`409` if you own clubs with members) |
 | GET | `/clubs` | Homepage cards for your clubs |
-| POST | `/clubs` | `{ name, book: { title, author, checkpoints[], targetDate?, coverId?, pageCount? } }`: create a club |
+| POST | `/clubs` | `{ name, genre?, book: { title, author, checkpoints[], targetDate?, coverId?, pageCount? } }`: create a club |
 | GET | `/clubs/:clubId` | Club detail: books (newest first), members, invite code, blocks (owner) |
 | PATCH / DELETE | `/clubs/:clubId` | Rename / delete (owner) |
 | POST | `/clubs/:clubId/invite/reset` | New invite code (owner) |
@@ -326,6 +344,9 @@ All endpoints are under `/api` and use JSON; writes must send `application/json`
 | POST | `/clubs/:clubId/owner` | `{ memberId }`: hand over ownership (owner) |
 | DELETE | `/clubs/:clubId/members/:memberId` | Remove and block a member (owner) |
 | DELETE | `/clubs/:clubId/blocks/:memberId` | Lift a block (owner) |
+| PUT | `/clubs/:clubId/listing` | `{ listed, genre }`: show on Explore (owner; listing needs a genre) |
+| GET | `/explore` | `?genre=`: listed clubs, newest 50 first |
+| POST | `/explore/:clubId/join` | Join a listed club (`404` if not listed, `403` if blocked); idempotent |
 | GET | `/invites/:code` | Preview: club, current book, member count, already a member, blocked |
 | POST | `/invites/:code/join` | Join (`403` if blocked); idempotent |
 | GET | `/clubs/:clubId/books/:bookId` | Book, checkpoints, members' progress, `me`, `isOwner`, reviews, meetings |
@@ -447,7 +468,7 @@ email:
 - **Moderation:** editing or deleting posts, and reporting.
 - **Editing a book's checkpoints** after it's saved. Posts are stamped with checkpoints, so this
   needs a migration story.
-- **Public club directory or join requests.** Joining is by invite only.
+- **Join requests** (approval before joining a listed club), and search on Explore.
 - **Scale:**
   - Discussion is filtered in memory from all of a book's threads, which is fine at book-club
     sizes. Pagination and query-level filtering come later, still via `isVisibleAt`.

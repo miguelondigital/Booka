@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import type { GoogleSettings } from './auth/google.js'
 import { repoRoot } from './env.js'
 
 export type EmailProvider = 'console' | 'resend' | 'postmark' | 'memory'
@@ -25,6 +26,8 @@ export interface AppConfig {
   sentryDsn: string | undefined
   /** Sentry DSN baked into the frontend build, so CSP can allow reporting to it. */
   browserSentryDsn: string | undefined
+  /** "Continue with Google"; off unless both the client id and secret are set. */
+  google: GoogleSettings | undefined
 }
 
 /** Defaults to "console": emails are logged instead of sent (see email/mailer.ts). */
@@ -77,5 +80,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     sentryDsn: env.SENTRY_DSN || undefined,
     browserSentryDsn: env.VITE_SENTRY_DSN || undefined,
+    google:
+      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+        ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
+        : undefined,
   }
 }

@@ -85,9 +85,15 @@ onMounted(load)
         <div v-else-if="clubs.length === 0" class="empty card">
           <h2 class="empty__title">You're not in any book clubs yet</h2>
           <p class="page-lede">
-            Start one for your friends, or join one with an invite link from a club member.
+            Start one for your friends, join one with an invite link from a club member, or find one
+            on Explore.
           </p>
-          <RouterLink :to="{ name: 'new-club' }" class="btn btn-primary">Create a club</RouterLink>
+          <div class="empty__actions">
+            <RouterLink :to="{ name: 'new-club' }" class="btn btn-primary"
+              >Create a club</RouterLink
+            >
+            <RouterLink :to="{ name: 'explore' }" class="btn btn-ghost">Explore clubs</RouterLink>
+          </div>
         </div>
 
         <div v-else class="home__grid">
@@ -144,6 +150,12 @@ onMounted(load)
   justify-items: start;
   gap: 0.6rem;
   padding: 1.75rem 1.5rem;
+}
+
+.empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .empty__title {

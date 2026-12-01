@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import AppHeader from './components/AppHeader.vue'
+import LandingView from './views/LandingView.vue'
 import VerifyEmailBanner from './components/VerifyEmailBanner.vue'
 import { useAuthStore } from './stores/auth'
 import { useClubStore } from './stores/club'
@@ -15,7 +16,7 @@ const { account } = storeToRefs(auth)
 async function logout() {
   await auth.logout()
   clubStore.$reset()
-  await router.replace({ name: 'login' })
+  await router.replace({ name: 'home' })
 }
 </script>
 
@@ -27,6 +28,8 @@ async function logout() {
     :account="account"
   />
   <main>
-    <RouterView />
+    <!-- Signed-out visitors at / get the landing page instead of Home. -->
+    <LandingView v-if="!account && route.name === 'home'" />
+    <RouterView v-else />
   </main>
 </template>

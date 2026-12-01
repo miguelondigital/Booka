@@ -92,7 +92,7 @@ const ahead = computed(
   position: relative;
   display: grid;
   gap: 0.75rem;
-  padding: 1.1rem 1.15rem 1rem;
+  padding: 1.25rem 1.35rem 1.1rem;
   transition:
     border-color 0.15s ease,
     transform 0.15s ease;
@@ -110,7 +110,7 @@ const ahead = computed(
 }
 
 .tile__name {
-  font-size: 1.2rem;
+  font-size: 1.5rem;
   min-width: 0;
 }
 
@@ -157,6 +157,8 @@ const ahead = computed(
 
 .tile__title {
   font-family: var(--font-serif);
+  /* Titles of books are set in italic, as in print. */
+  font-style: italic;
   font-weight: 600;
 }
 

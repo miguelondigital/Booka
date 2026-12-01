@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
+import { createGoogleAuth, type GoogleAuth } from './auth/google.js'
 import { createSessionStore } from './auth/sessions.js'
 import { createEmailTokens } from './auth/tokens.js'
 import type { AppConfig } from './config.js'
@@ -66,6 +67,8 @@ export interface AppDeps {
   mailer?: Mailer
   /** Override the Open Library lookup (tests never hit the network). */
   bookSearch?: BookSearch
+  /** Override Google sign-in (tests never hit Google). */
+  google?: GoogleAuth
 }
 
 export function createApp(config: AppConfig, deps: AppDeps = {}) {
@@ -80,6 +83,8 @@ export function createApp(config: AppConfig, deps: AppDeps = {}) {
   const meetings = createMeetingService(prisma, books, config.appUrl)
   const suggestions = createSuggestionService(prisma)
   const bookSearch = deps.bookSearch ?? createBookSearch(config.appUrl)
+  const google =
+    deps.google ?? (config.google ? createGoogleAuth(config.google, config.appUrl) : undefined)
   const limits = rateLimiters(config)
 
   const app = express()
@@ -92,7 +97,10 @@ export function createApp(config: AppConfig, deps: AppDeps = {}) {
   app.use('/api', healthRouter(prisma))
   app.use('/api', limits.api, requireJsonWrites, express.json({ limit: '32kb' }))
   app.use('/api', sessions.authenticate())
-  app.use('/api', authRouter(accounts, sessions, limits))
+  app.use(
+    '/api',
+    authRouter(accounts, sessions, limits, { google, secureCookies: config.secureCookies }),
+  )
   app.use('/api', accountRouter(accounts, sessions, limits))
   app.use('/api', clubsRouter(clubs, limits))
   app.use('/api', booksRouter(books, reviews, meetings))

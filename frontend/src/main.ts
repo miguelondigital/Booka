@@ -6,6 +6,9 @@ import router from './router'
 import { setUnauthorizedHandler } from './data/http'
 import { useAuthStore } from './stores/auth'
 import { useClubStore } from './stores/club'
+import '@fontsource-variable/eb-garamond'
+import '@fontsource-variable/eb-garamond/wght-italic.css'
+import '@fontsource-variable/source-sans-3'
 import './assets/main.css'
 
 const app = createApp(App)

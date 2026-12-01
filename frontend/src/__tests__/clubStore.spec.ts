@@ -53,6 +53,8 @@ const detail = (): ClubDetail => ({
   isOwner: false,
   ownerId: 'member-riley',
   inviteCode: 'SALTORCH01',
+  listed: false,
+  genre: null,
   books: [summary(bookId, true), summary('book-older', false)],
   members: [],
   blocked: [],

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import { GENRES } from '@shared/genres'
 import type { ClubDetail, ClubMember } from '@shared/types'
-import { LIMITS, validateClubName } from '@shared/validation'
+import { LIMITS, validateClubName, validateListing } from '@shared/validation'
 import { api } from '@/data/api'
 import { formatDay } from '@/format'
 import { useAuthStore } from '@/stores/auth'
@@ -25,6 +26,11 @@ const leaveError = ref<string | null>(null)
 const deleteConfirm = ref('')
 const deleteError = ref<string | null>(null)
 
+const listed = ref(false)
+const genre = ref('')
+const listingError = ref<string | null>(null)
+const listingSaved = ref(false)
+
 const targetDate = ref('')
 const targetError = ref<string | null>(null)
 const targetSaved = ref(false)
@@ -39,6 +45,8 @@ async function load() {
   try {
     detail.value = await api.clubDetail(props.clubId)
     name.value = detail.value.club.name
+    listed.value = detail.value.listed
+    genre.value = detail.value.genre ?? ''
     targetDate.value = currentBook.value?.targetDate ?? ''
   } catch (cause) {
     loadError.value = cause instanceof Error ? cause.message : String(cause)
@@ -117,6 +125,23 @@ async function rename() {
     nameSaved.value = true
   } catch (cause) {
     nameError.value = message(cause, 'Could not rename the club.')
+  } finally {
+    busy.value = null
+  }
+}
+
+async function saveListing() {
+  listingSaved.value = false
+  const input = { listed: listed.value, genre: genre.value || null }
+  listingError.value = validateListing(input)
+  if (listingError.value) return
+  busy.value = 'listing'
+  try {
+    await api.setListing(props.clubId, input)
+    if (detail.value) Object.assign(detail.value, input)
+    listingSaved.value = true
+  } catch (cause) {
+    listingError.value = message(cause, 'Could not save.')
   } finally {
     busy.value = null
   }
@@ -343,6 +368,30 @@ async function deleteClub() {
           <p v-else-if="nameSaved" class="form-success" role="status">Saved.</p>
         </form>
 
+        <form v-if="isOwner" class="section card" novalidate @submit.prevent="saveListing">
+          <h2 class="section__title">Explore</h2>
+          <p class="section__hint">
+            Listed clubs show on Explore with their name, genre, current book and member count.
+            Anyone signed in can join from there. Discussion stays visible to members only.
+          </p>
+          <div class="field">
+            <label for="club-genre">Genre</label>
+            <select id="club-genre" v-model="genre" class="input">
+              <option value="">None</option>
+              <option v-for="option in GENRES" :key="option" :value="option">{{ option }}</option>
+            </select>
+          </div>
+          <label class="check">
+            <input v-model="listed" type="checkbox" />
+            List this club on Explore
+          </label>
+          <p v-if="listingError" class="form-error" role="alert">{{ listingError }}</p>
+          <p v-else-if="listingSaved" class="form-success" role="status">Saved.</p>
+          <div>
+            <button type="submit" class="btn btn-ghost" :disabled="busy !== null">Save</button>
+          </div>
+        </form>
+
         <section class="section card" aria-labelledby="leave-heading">
           <h2 id="leave-heading" class="section__title">Leave club</h2>
           <p v-if="isOwner && otherMembers.length" class="section__hint">
@@ -465,12 +514,21 @@ async function deleteClub() {
 
 .book-row__title {
   font-family: var(--font-serif);
+  /* Titles of books are set in italic, as in print. */
+  font-style: italic;
   font-weight: 600;
   color: var(--ink);
 }
 
 .book-row .badge {
   margin-left: auto;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
 }
 
 .danger-zone {
